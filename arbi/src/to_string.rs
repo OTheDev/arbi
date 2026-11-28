@@ -3,12 +3,18 @@ Copyright 2024-2026 Owain Davies
 SPDX-License-Identifier: Apache-2.0 OR MIT
 */
 
-use crate::from_string::configs::BASE_MBS;
+use crate::from_string::{configs::BASE_MBS, BaseMbs};
 use crate::Base;
-use crate::{Arbi, Digit};
+use crate::{Arbi, Digit, Pow};
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::convert::TryInto;
+
+/// Applies when the base is not a power of two. Cutoff unit is in `Digit`s.
+///
+/// Determined empirically via `tune_divide_and_conquer_cutoff` below. Revisit
+/// each time division code becomes faster.
+const TO_STRING_DIVIDE_AND_CONQUER_CUTOFF: usize = 12;
 
 const BASE_DIGITS_LOWER_BYTES: &[u8; 36] =
     b"0123456789abcdefghijklmnopqrstuvwxyz";
@@ -226,6 +232,118 @@ impl Arbi {
         );
     }
 
+    /// Quadratic algorithm.
+    ///
+    /// The base-`base` digits of `|a|` are pushed onto `bytes`, least
+    /// significant digits first (no leading zeros). If `a` is zero, push
+    /// nothing.
+    fn to_string_base_algo_generic(
+        mut a: Arbi,
+        base: usize,
+        base_digits: &[u8; 36],
+        bytes: &mut Vec<u8>,
+    ) {
+        let BaseMbs {
+            mbs: max_batch_size,
+            base_pow_mbs: divisor,
+        } = BASE_MBS[base];
+        while a.size() != 0 {
+            let mut remainder: Digit =
+                Self::div_algo_digit_inplace(&mut a, divisor);
+            for _ in 0..max_batch_size {
+                if remainder == 0 && a.size() == 0 {
+                    break;
+                }
+
+                let current_digit: Digit = remainder % base as Digit;
+                remainder /= base as Digit;
+
+                bytes.push(base_digits[current_digit as usize]);
+            }
+        }
+    }
+
+    /// Divide and conquer int-to-string algorithm based on Algorithm 1.26
+    /// (FastIntegerOutput) from Brent and Zimmermann, Modern Computer
+    /// Arithmetic (Section 1.7.2).
+    ///
+    /// The base-`base` digits of `|a|` are pushed onto `bytes`, least
+    /// significant digits first (no leading zeros). If `a` is zero, push
+    /// nothing.
+    ///
+    /// `powers` contains `(k, B^k)` that have been computed up until this call;
+    /// empty on the first call.
+    fn to_string_base_algo_divide_and_conquer(
+        a: Arbi,
+        base: usize,
+        base_digits: &[u8; 36],
+        powers: &mut Vec<(usize, Arbi)>,
+        cutoff: usize,
+        bytes: &mut Vec<u8>,
+    ) {
+        debug_assert!(cutoff >= 1 && !base.is_power_of_two());
+
+        if a.size() <= cutoff {
+            Self::to_string_base_algo_generic(a, base, base_digits, bytes);
+            return;
+        }
+
+        // Find k such that B^{2k - 2} <= A < B^{2k}
+        // Since `len` might be one over, it's possible `B^{2k - 2} <= A` does
+        // not hold.
+        let len: usize = Self::size_base_with_size_bits_maybe_over_by_one(
+            base as u32,
+            a.size_bits(),
+        )
+        .try_into()
+        .unwrap_or(usize::MAX);
+        let k = len / 2 + len % 2;
+
+        // B^k
+        let i = match powers.iter().position(|&(e, _)| e == k) {
+            Some(i) => i,
+            None => {
+                powers.push((k, Arbi::from(base).pow(k)));
+                powers.len() - 1
+            }
+        };
+
+        // (Q, R) <- DivRem(A, B^k)
+        let mut q = Arbi::zero();
+        let mut r = Arbi::zero();
+        Self::ddivide(&mut q, &mut r, &a.vec, &powers[i].1.vec, false, false);
+        drop(a);
+
+        debug_assert!(!q.is_zero());
+
+        /* Unlike B&Z statement, characters stored LSDs first (reversed later
+        by caller) */
+
+        // r <- FastIntegerOutput(R)
+        let start = bytes.len();
+        Self::to_string_base_algo_divide_and_conquer(
+            r,
+            base,
+            base_digits,
+            powers,
+            cutoff,
+            bytes,
+        );
+
+        // 0^{k - len(r)}
+        bytes.resize(start + k, b'0');
+
+        // FastIntegerOutput(Q)
+        Self::to_string_base_algo_divide_and_conquer(
+            q,
+            base,
+            base_digits,
+            powers,
+            cutoff,
+            bytes,
+        );
+    }
+
     pub(crate) fn to_string_base_(
         &self,
         base: Base,
@@ -265,23 +383,23 @@ impl Arbi {
         #[cfg(debug_assertions)]
         let initial_capacity = bytes.capacity();
 
-        let basembs = BASE_MBS[base];
-        let max_batch_size = basembs.mbs;
-        let divisor = basembs.base_pow_mbs;
-        let mut copy = self.clone();
-        while copy.size() != 0 {
-            let mut remainder: Digit =
-                Self::div_algo_digit_inplace(&mut copy, divisor);
-            for _ in 0..max_batch_size {
-                if remainder == 0 && copy.size() == 0 {
-                    break;
-                }
-
-                let current_digit: Digit = remainder % base as Digit;
-                remainder /= base as Digit;
-
-                bytes.push(base_digits[current_digit as usize]);
-            }
+        let cutoff = TO_STRING_DIVIDE_AND_CONQUER_CUTOFF;
+        if self.size() <= cutoff || base.is_power_of_two() {
+            Self::to_string_base_algo_generic(
+                self.clone(),
+                base,
+                base_digits,
+                &mut bytes,
+            );
+        } else {
+            Self::to_string_base_algo_divide_and_conquer(
+                self.clone(),
+                base,
+                base_digits,
+                &mut Vec::new(),
+                cutoff,
+                &mut bytes,
+            );
         }
 
         if self.is_negative() {
@@ -606,6 +724,187 @@ pub(crate) mod tests {
                 let general_result = num.to_string_base_(base, true);
                 assert_eq!(pow2_result, general_result,);
             }
+        }
+    }
+
+    /* Divide and conquer */
+
+    /// Not a test. Helps choosing `TO_STRING_DIVIDE_AND_CONQUER_CUTOFF`.
+    ///
+    /// ```text
+    /// cargo test --release --features "std,rand" -p arbi to_string::tests::tune_divide_and_conquer_cutoff -- --ignored --nocapture
+    /// ```
+    #[test]
+    #[ignore]
+    fn tune_divide_and_conquer_cutoff() {
+        extern crate std;
+        use crate::util::test::random_arbi;
+        use std::time::Instant;
+        use std::{print, println};
+
+        let base = 10;
+        let candidates = [2usize, 3, 4, 6, 8, 12, 16, 24, 32];
+        let sizes = [
+            3usize, 5, 8, 12, 20, 32, 50, 80, 128, 200, 320, 500, 1024, 2000,
+            4096, 10000,
+        ];
+
+        fn time<F: FnMut() -> usize>(mut f: F, sink: &mut usize) -> f64 {
+            let mut best = f64::INFINITY;
+            for _ in 0..5 {
+                let start = Instant::now();
+                *sink = sink.wrapping_add(f());
+                best = best.min(start.elapsed().as_secs_f64());
+            }
+            best
+        }
+
+        let mut sink = 0;
+        print!("{:>8}", "size");
+        for cutoff in candidates {
+            print!("{:>8}", cutoff);
+        }
+        println!();
+        let mut log_sum = [0.0f64; 9];
+        let mut worst = [0.0f64; 9];
+        for size in sizes {
+            let a = random_arbi(size * Digit::BITS as usize);
+            let quadratic = time(|| generic(&a, base).len(), &mut sink);
+            print!("{:>8}", size);
+            for (i, cutoff) in candidates.into_iter().enumerate() {
+                let ratio = if a.size() <= cutoff {
+                    1.0
+                } else {
+                    time(
+                        || divide_and_conquer(&a, base, cutoff).len(),
+                        &mut sink,
+                    ) / quadratic
+                };
+                log_sum[i] += ratio.ln();
+                worst[i] = worst[i].max(ratio);
+                print!("{:>8.3}", ratio);
+            }
+            println!();
+        }
+        print!("{:>8}", "geomean");
+        for s in log_sum {
+            print!("{:>8.3}", (s / sizes.len() as f64).exp());
+        }
+        println!();
+        print!("{:>8}", "worst");
+        for w in worst {
+            print!("{:>8.3}", w);
+        }
+        println!();
+        println!("(checksum {})", sink);
+    }
+
+    /// Non-powers-of-two bases
+    fn general_bases() -> impl Iterator<Item = usize> {
+        (3..=36usize).filter(|base| !base.is_power_of_two())
+    }
+
+    /// Characters of `|a|` in base-`base` using the generic quadratic
+    /// algorithm (LSDs first).
+    fn generic(a: &Arbi, base: usize) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        Arbi::to_string_base_algo_generic(
+            a.clone(),
+            base,
+            BASE_DIGITS_LOWER_BYTES,
+            &mut bytes,
+        );
+        bytes
+    }
+
+    /// Characters of `|a|` in base-`base` using the divide and conquer
+    /// algorithm (LSDs first).
+    fn divide_and_conquer(a: &Arbi, base: usize, cutoff: usize) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        Arbi::to_string_base_algo_divide_and_conquer(
+            a.clone(),
+            base,
+            BASE_DIGITS_LOWER_BYTES,
+            &mut Vec::new(),
+            cutoff,
+            &mut bytes,
+        );
+        bytes
+    }
+
+    fn assert_divide_and_conquer_eq_generic(
+        a: &Arbi,
+        base: usize,
+        cutoff: usize,
+    ) {
+        let expected = generic(a, base);
+        let actual = divide_and_conquer(a, base, cutoff);
+        assert!(
+            actual == expected,
+            "base {}, cutoff {}, size {}",
+            base,
+            cutoff,
+            a.size()
+        );
+    }
+
+    #[test]
+    fn divide_and_conquer_smoke() {
+        use crate::util::test::random_arbi;
+
+        let (mut rng, _) = get_seedable_rng();
+        let die_bits = get_uniform_die(0usize, 40 * Digit::BITS as usize);
+        for base in general_bases() {
+            for cutoff in [1, 2, 3, 8] {
+                for _ in 0..20 {
+                    let a = random_arbi(die_bits.sample(&mut rng));
+                    assert_divide_and_conquer_eq_generic(&a, base, cutoff);
+                    assert_divide_and_conquer_eq_generic(&-a, base, cutoff);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn divide_and_conquer_around_powers() {
+        for base in general_bases() {
+            let b = base as u32;
+            let mut power = Arbi::from(1);
+            for _ in 1..=(12 * BASE_MBS[base].mbs) {
+                power = &power * b;
+                for a in [
+                    &power - 1,
+                    power.clone(),
+                    &power + 1,
+                    &power * (b - 1),
+                    &power * &power - 1,
+                ] {
+                    for cutoff in [1, 2, 5] {
+                        assert_divide_and_conquer_eq_generic(&a, base, cutoff);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn divide_and_conquer_through_public_api() {
+        use crate::util::test::random_arbi;
+
+        let size_bits =
+            40 * TO_STRING_DIVIDE_AND_CONQUER_CUTOFF * Digit::BITS as usize + 7;
+        for base in [3usize, 10, 36] {
+            let a = random_arbi(size_bits);
+            assert!(a.size() > TO_STRING_DIVIDE_AND_CONQUER_CUTOFF);
+            let mut expected = generic(&a, base);
+            expected.reverse();
+            let expected = String::from_utf8(expected).unwrap();
+
+            let b: Base = base.try_into().unwrap();
+            assert!(a.to_string_base(b) == expected);
+            let negative = (-a.clone()).to_string_base(b);
+            assert!(negative.strip_prefix('-') == Some(expected.as_str()));
+            assert!(Arbi::from_str_base(&expected, b).unwrap() == a);
         }
     }
 }

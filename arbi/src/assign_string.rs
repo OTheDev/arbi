@@ -505,7 +505,7 @@ mod tests {
     /// `FROM_STR_DIVIDE_AND_CONQUER_CUTOFF`.
     ///
     /// ```text
-    /// cargo test --release -p arbi tune_divide_and_conquer_cutoff -- --ignored --nocapture
+    /// cargo test --release --features "std,rand" -p arbi assign_string::tests::tune_divide_and_conquer_cutoff -- --ignored --nocapture
     /// ```
     #[test]
     #[ignore = "tuning utility, not a test"]
