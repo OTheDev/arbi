@@ -1,5 +1,5 @@
 /*
-Copyright 2024-2025 Owain Davies
+Copyright 2024-2026 Owain Davies
 SPDX-License-Identifier: Apache-2.0 OR MIT
 */
 
@@ -223,16 +223,16 @@ mod tests {
         use crate::util::test::{
             get_seedable_rng, get_uniform_die, Distribution,
         };
-        use crate::{DDigit, SDDigit, SDigit};
+        use crate::{DDigit, QDigit, SDDigit, SDigit, SQDigit};
 
         for x in [
-            0 as SDDigit,
-            Digit::MAX as SDDigit,
-            DDigit::MAX as SDDigit,
-            SDigit::MIN as SDDigit,
-            SDDigit::MIN as SDDigit,
-            SDigit::MAX as SDDigit,
-            SDDigit::MAX as SDDigit,
+            0 as SQDigit,
+            Digit::MAX as SQDigit,
+            DDigit::MAX as SQDigit,
+            SDigit::MIN as SQDigit,
+            SDDigit::MIN as SQDigit,
+            SDigit::MAX as SQDigit,
+            SDDigit::MAX as SQDigit,
             SQDigit::MIN,
             SQDigit::MAX,
         ] {

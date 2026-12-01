@@ -1,5 +1,5 @@
 /*
-Copyright 2024 Owain Davies
+Copyright 2024-2026 Owain Davies
 SPDX-License-Identifier: Apache-2.0 OR MIT
 */
 
@@ -141,7 +141,7 @@ mod tests {
         let die_digit = get_uniform_die(Digit::MIN, Digit::MAX);
         let die_ddigit = get_uniform_die(Digit::MAX as DDigit + 1, DDigit::MAX);
         let die_qdigit = get_uniform_qdigit_die(
-            QDigit::from(DDigit::MAX) + QDigit::from(1),
+            QDigit::from(DDigit::MAX) + QDigit::from(1u8),
             QDigit::MAX,
         );
 

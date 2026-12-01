@@ -1,5 +1,5 @@
 /*
-Copyright 2025 Owain Davies
+Copyright 2025-2026 Owain Davies
 SPDX-License-Identifier: Apache-2.0 OR MIT
 */
 
@@ -140,7 +140,7 @@ mod tests {
                 let res = a.div_ceil_ref(&b);
                 assert_eq!(
                     res,
-                    div_ceil(a_in, b_in),
+                    div_ceil(a_in as i128, b_in as i128),
                     "Quot mismatch for a_in: {}, b_in: {}",
                     a_in,
                     b_in

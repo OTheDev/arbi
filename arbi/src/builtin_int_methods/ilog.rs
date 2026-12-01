@@ -1,5 +1,5 @@
 /*
-Copyright 2024-2025 Owain Davies
+Copyright 2024-2026 Owain Davies
 SPDX-License-Identifier: Apache-2.0 OR MIT
 */
 
@@ -219,13 +219,13 @@ mod tests {
     fn smoke_quad() {
         let (mut rng, _) = get_seedable_rng();
         let die = crate::util::qdigit::get_uniform_qdigit_die(
-            QDigit::from(DDigit::MAX) + QDigit::from(1),
+            QDigit::from(DDigit::MAX) + QDigit::from(1u8),
             QDigit::MAX,
         );
         for base in 2u32..=36u32 {
             for _ in 0..i16::MAX {
                 let r = die.sample(&mut rng);
-                if r.is_zero() {
+                if r == QDigit::from(0u8) {
                     continue;
                 }
                 let a = Arbi::from(r);

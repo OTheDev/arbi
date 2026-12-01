@@ -1,5 +1,5 @@
 /*
-Copyright 2024-2025 Owain Davies
+Copyright 2024-2026 Owain Davies
 SPDX-License-Identifier: Apache-2.0 OR MIT
 */
 
@@ -95,7 +95,7 @@ mod test_uniform_sampler {
     #[should_panic]
     fn test_new_inclusive_panics_on_invalid_range() {
         let (low, high) = (
-            Arbi::from(QDigit::from(DDigit::MAX) + QDigit::from(1)),
+            Arbi::from(QDigit::from(DDigit::MAX) + QDigit::from(1u8)),
             Arbi::from(DDigit::MAX),
         );
         let _ = Uniform::new_inclusive(&low, &high);

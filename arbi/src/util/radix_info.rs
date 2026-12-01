@@ -1,5 +1,5 @@
 /*
-Copyright 2025 Owain Davies
+Copyright 2025-2026 Owain Davies
 SPDX-License-Identifier: Apache-2.0 OR MIT
 */
 
@@ -267,11 +267,11 @@ mod tests_size_base_with_size_bits {
 
     fn size_base_big(mut x: QDigit, base: u32) -> BitCount {
         let base = QDigit::from(base);
-        if x == QDigit::from(0) {
+        if x == QDigit::from(0u8) {
             return 0;
         }
         let mut count: BitCount = 0;
-        while x > QDigit::from(0) {
+        while x > QDigit::from(0u8) {
             x /= base;
             count += 1;
         }
@@ -344,7 +344,7 @@ mod tests_size_base_with_size_bits {
     fn test_random_integers_big() {
         let (mut rng, _) = get_seedable_rng();
         let d3 = crate::util::qdigit::get_uniform_qdigit_die(
-            QDigit::from(DDigit::MAX) + QDigit::from(1),
+            QDigit::from(DDigit::MAX) + QDigit::from(1u8),
             QDigit::MAX,
         );
         for _ in 0..i16::MAX {
@@ -371,13 +371,13 @@ mod tests_size_base_with_size_bits {
     fn smoke_size_with_size_base_big() {
         let (mut rng, _) = get_seedable_rng();
         let d3 = crate::util::qdigit::get_uniform_qdigit_die(
-            QDigit::from(DDigit::MAX) + QDigit::from(1),
+            QDigit::from(DDigit::MAX) + QDigit::from(1u8),
             QDigit::MAX,
         );
         for _ in 0..i16::MAX {
             let nums = [d3.sample(&mut rng)];
             for num in nums {
-                if num == QDigit::from(0) {
+                if num == QDigit::from(0u8) {
                     continue;
                 }
                 let arbi = Arbi::from(num);

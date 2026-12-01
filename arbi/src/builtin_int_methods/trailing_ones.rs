@@ -1,5 +1,5 @@
 /*
-Copyright 2024-2025 Owain Davies
+Copyright 2024-2026 Owain Davies
 SPDX-License-Identifier: Apache-2.0 OR MIT
 */
 
@@ -130,7 +130,7 @@ mod tests {
         let die_sdd = get_uniform_die(SDDigit::MIN, SDDigit::MAX);
 
         let die_qd = get_uniform_qdigit_die(
-            QDigit::from(DDigit::MAX) + QDigit::from(1),
+            QDigit::from(DDigit::MAX) + QDigit::from(1u8),
             QDigit::MAX,
         );
         let die_sqd = get_uniform_sqdigit_die(SQDigit::MIN, SQDigit::MAX);
@@ -227,11 +227,11 @@ mod tests {
             Some(BitCount::from(DDigit::MAX.trailing_ones()))
         );
 
-        a = Arbi::from(QDigit::from(DDigit::MAX) + QDigit::from(1));
+        a = Arbi::from(QDigit::from(DDigit::MAX) + QDigit::from(1u8));
         assert_eq!(
             a.trailing_ones(),
             Some(BitCount::from(
-                (QDigit::from(DDigit::MAX) + QDigit::from(1)).trailing_ones()
+                (QDigit::from(DDigit::MAX) + QDigit::from(1u8)).trailing_ones()
                     as u32
             ))
         );

@@ -1,5 +1,5 @@
 /*
-Copyright 2025 Owain Davies
+Copyright 2025-2026 Owain Davies
 SPDX-License-Identifier: Apache-2.0 OR MIT
 */
 
@@ -13,7 +13,7 @@ use core::ops::Shr;
 use rand::Rng;
 
 #[cfg(not(target_pointer_width = "64"))]
-use crate::util::test::{get_uniform_die, Uniform};
+use crate::util::test::{get_uniform_die, Distribution, Uniform};
 
 // TODO: technically this code can be used for impl UnsignedUtilities for X,
 // where X is any unsigned type. Evaluate performance for more maintainable

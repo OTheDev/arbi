@@ -1,5 +1,5 @@
 /*
-Copyright 2024-2025 Owain Davies
+Copyright 2024-2026 Owain Davies
 SPDX-License-Identifier: Apache-2.0 OR MIT
 */
 
@@ -301,7 +301,7 @@ mod tests_size_bits {
         let die_s = get_uniform_die(Digit::MIN, Digit::MAX);
         let die_l = get_uniform_die(Digit::MAX as DDigit + 1, DDigit::MAX);
         let die_e = get_uniform_qdigit_die(
-            QDigit::from(DDigit::MAX) + QDigit::from(1),
+            QDigit::from(DDigit::MAX) + QDigit::from(1u8),
             QDigit::MAX,
         );
 

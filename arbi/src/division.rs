@@ -757,8 +757,11 @@ mod test_div_by_reciprocal {
 mod test_divrem {
     use super::*;
     use crate::base::BASE10;
-    // use crate::util::test::{get_seedable_rng, get_uniform_die, Distribution};
+    #[cfg(not(target_pointer_width = "64"))]
+    use crate::util::test::{get_seedable_rng, get_uniform_die, Distribution};
     use crate::SDDigit;
+    #[cfg(not(target_pointer_width = "64"))]
+    use crate::{SDigit, SQDigit};
 
     #[test]
     #[should_panic = "Division by zero attempt."]

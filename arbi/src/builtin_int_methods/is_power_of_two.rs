@@ -1,5 +1,5 @@
 /*
-Copyright 2024-2025 Owain Davies
+Copyright 2024-2026 Owain Davies
 SPDX-License-Identifier: Apache-2.0 OR MIT
 */
 
@@ -69,7 +69,7 @@ mod tests {
 
         let a = Arbi::from(DDigit::MAX);
         assert!(!a.is_power_of_two());
-        let a = Arbi::from(QDigit::from(DDigit::MAX) + QDigit::from(1));
+        let a = Arbi::from(QDigit::from(DDigit::MAX) + QDigit::from(1u8));
         assert!(a.is_power_of_two());
 
         let a = Arbi::from(-(SQDigit::try_from(DDigit::MAX).unwrap()));
@@ -100,7 +100,7 @@ mod tests {
         let die_ddigit = get_uniform_die(Digit::MAX as DDigit + 1, DDigit::MAX);
         let die_sddigit = get_uniform_die(SDDigit::MIN, SDDigit::MAX);
         let die_qdigit = get_uniform_qdigit_die(
-            QDigit::from(DDigit::MAX) + QDigit::from(1),
+            QDigit::from(DDigit::MAX) + QDigit::from(1u8),
             QDigit::MAX,
         );
 
