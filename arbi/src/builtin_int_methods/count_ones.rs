@@ -1,5 +1,5 @@
 /*
-Copyright 2024-2025 Owain Davies
+Copyright 2024-2026 Owain Davies
 SPDX-License-Identifier: Apache-2.0 OR MIT
 */
 
@@ -150,10 +150,10 @@ mod tests {
             Some(BitCount::from(DDigit::MAX.count_ones()))
         );
 
-        a = Arbi::from(QDigit::from(DDigit::MAX) + QDigit::from(1));
+        a = Arbi::from(QDigit::from(DDigit::MAX) + QDigit::from(1u8));
         assert_eq!(
             a.count_ones(),
-            Some((QDigit::from(DDigit::MAX) + QDigit::from(1)).count_ones()
+            Some((QDigit::from(DDigit::MAX) + QDigit::from(1u8)).count_ones()
                 as BitCount)
         );
     }

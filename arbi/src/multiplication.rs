@@ -1,5 +1,5 @@
 /*
-Copyright 2024 Owain Davies
+Copyright 2024-2026 Owain Davies
 SPDX-License-Identifier: Apache-2.0 OR MIT
 */
 
@@ -789,6 +789,8 @@ impl_arbi_mul_for_primitive![
 mod test_mul_with_integral {
     use super::*;
     use crate::util::test::{get_seedable_rng, get_uniform_die, Distribution};
+    #[cfg(not(target_pointer_width = "64"))]
+    use crate::SQDigit;
     use crate::{SDDigit, SDigit};
 
     #[test]
@@ -872,6 +874,7 @@ mod test_mul_with_integral {
                 let rhs = die_sddigit.sample(&mut rng);
                 let expected = lhs as SQDigit * rhs as SQDigit;
                 assert_eq!(lhs_arbi.clone() * rhs, expected);
+                let mut lhs_arbi = lhs_arbi.clone();
                 lhs_arbi *= rhs;
                 assert_eq!(lhs_arbi, expected);
             }
@@ -906,6 +909,7 @@ mod test_mul_with_integral {
                 let rhs = die_sddigit.sample(&mut rng);
                 let expected = rhs as SQDigit * lhs as SQDigit;
                 assert_eq!(rhs * lhs_arbi.clone(), expected);
+                let mut lhs_arbi = lhs_arbi.clone();
                 lhs_arbi *= rhs;
                 assert_eq!(lhs_arbi, expected);
             }

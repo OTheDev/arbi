@@ -27,6 +27,16 @@ jobs:
     - run: cargo build --verbose
     - run: cargo test --verbose --features "std,rand"
 
+  rust-stable-build-and-test-32-bit:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - run: rustup update stable && rustup override set stable
+    - run: rustup target add i686-unknown-linux-gnu
+    - run: sudo apt-get update && sudo apt-get install -y gcc-multilib
+    - run: cargo build --verbose --target i686-unknown-linux-gnu
+    - run: cargo test --verbose --target i686-unknown-linux-gnu --features "std,rand"
+
   rust-1point65-build-and-test:
     runs-on: ${{ matrix.os }}
     strategy:

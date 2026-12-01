@@ -1,5 +1,5 @@
 /*
-Copyright 2024-2025 Owain Davies
+Copyright 2024-2026 Owain Davies
 SPDX-License-Identifier: Apache-2.0 OR MIT
 */
 
@@ -74,6 +74,7 @@ pub use random::RandomArbi;
 /// Unsigned integer type representing a base-[`Arbi::BASE`] digit.
 #[cfg(target_pointer_width = "64")]
 pub type Digit = u64;
+/// Unsigned integer type representing a base-[`Arbi::BASE`] digit.
 #[cfg(not(target_pointer_width = "64"))]
 pub type Digit = u32;
 

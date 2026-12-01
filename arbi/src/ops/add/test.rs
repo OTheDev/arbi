@@ -1,5 +1,5 @@
 /*
-Copyright 2024-2025 Owain Davies
+Copyright 2024-2026 Owain Davies
 SPDX-License-Identifier: Apache-2.0 OR MIT
 */
 
@@ -127,7 +127,7 @@ mod test_add_with_integral {
     use crate::util::test::{get_seedable_rng, get_uniform_die, Distribution};
     use crate::Arbi;
     #[cfg(not(target_pointer_width = "64"))]
-    use crate::{SDDigit, SDigit};
+    use crate::{SDDigit, SDigit, SQDigit};
 
     #[test]
     fn test_add_zero() {

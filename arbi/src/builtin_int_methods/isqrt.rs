@@ -1,5 +1,5 @@
 /*
-Copyright 2025 Owain Davies
+Copyright 2025-2026 Owain Davies
 SPDX-License-Identifier: Apache-2.0 OR MIT
 */
 
@@ -111,7 +111,7 @@ mod tests {
         let dmax = Digit::MAX;
         let dmaxp1 = dmax as DDigit + 1;
         let ddmax = DDigit::MAX;
-        let ddmaxp1 = QDigit::from(ddmax) + QDigit::from(1);
+        let ddmaxp1 = QDigit::from(ddmax) + QDigit::from(1u8);
 
         assert_eq!(Arbi::from(dmax).isqrt(), dmax.isqrt_());
         assert_eq!(Arbi::from(dmaxp1).isqrt(), dmaxp1.isqrt_());
@@ -125,7 +125,7 @@ mod tests {
         let die_digit = get_uniform_die(Digit::MIN, Digit::MAX);
         let die_ddigit = get_uniform_die(Digit::MAX as DDigit + 1, DDigit::MAX);
         let die_qdigit = get_uniform_qdigit_die(
-            QDigit::from(DDigit::MAX) + QDigit::from(1),
+            QDigit::from(DDigit::MAX) + QDigit::from(1u8),
             QDigit::MAX,
         );
 
