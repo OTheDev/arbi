@@ -14,7 +14,19 @@ use core::convert::TryInto;
 ///
 /// Determined empirically via `tune_divide_and_conquer_cutoff` below. Revisit
 /// each time division code becomes faster.
-const TO_STRING_DIVIDE_AND_CONQUER_CUTOFF: usize = 12;
+const TO_STRING_DIVIDE_AND_CONQUER_CUTOFF: usize = 32;
+
+/// `reciprocal_word()` of normalized `base_pow_mbs`.
+const BASE_POW_MBS_RECIPROCALS: [Digit; 37] = {
+    let mut recips = [0; 37];
+    let mut b = 2;
+    while b <= 36 {
+        let divisor = BASE_MBS[b].base_pow_mbs;
+        recips[b] = Arbi::reciprocal_word(divisor << divisor.leading_zeros());
+        b += 1;
+    }
+    recips
+};
 
 const BASE_DIGITS_LOWER_BYTES: &[u8; 36] =
     b"0123456789abcdefghijklmnopqrstuvwxyz";
@@ -247,6 +259,10 @@ impl Arbi {
             mbs: max_batch_size,
             base_pow_mbs: divisor,
         } = BASE_MBS[base];
+
+        /* The code below is a more efficient version of this more intuitive,
+        generic algorithm.
+
         while a.size() != 0 {
             let mut remainder: Digit =
                 Self::div_algo_digit_inplace(&mut a, divisor);
@@ -257,6 +273,29 @@ impl Arbi {
 
                 let current_digit: Digit = remainder % base as Digit;
                 remainder /= base as Digit;
+
+                bytes.push(base_digits[current_digit as usize]);
+            }
+        }
+        */
+
+        // Based on Moller and Granlund, "Improved division by invariant
+        // integers".
+        let k = divisor.leading_zeros();
+        let d = divisor << k;
+        let v = BASE_POW_MBS_RECIPROCALS[base];
+
+        while a.size() != 0 {
+            let mut remainder: Digit =
+                Self::div_n_by_1_inplace(&mut a, d, v, k);
+            let base = base as Digit;
+            for _ in 0..max_batch_size {
+                if remainder == 0 && a.size() == 0 {
+                    break;
+                }
+
+                let current_digit: Digit = remainder % base;
+                remainder /= base;
 
                 bytes.push(base_digits[current_digit as usize]);
             }
@@ -743,7 +782,7 @@ pub(crate) mod tests {
         use std::{print, println};
 
         let base = 10;
-        let candidates = [2usize, 3, 4, 6, 8, 12, 16, 24, 32];
+        let candidates = [8usize, 12, 16, 24, 32, 48, 64, 96, 128];
         let sizes = [
             3usize, 5, 8, 12, 20, 32, 50, 80, 128, 200, 320, 500, 1024, 2000,
             4096, 10000,

@@ -1,5 +1,5 @@
 /*
-Copyright 2024-2025 Owain Davies
+Copyright 2024-2026 Owain Davies
 SPDX-License-Identifier: Apache-2.0 OR MIT
 */
 
@@ -48,6 +48,124 @@ impl Arbi {
         }
         q.trim();
         rem as Digit
+    }
+
+    /// See equation (1) or algorithm (2) of Moller and Granlund's "Improved
+    /// division by invariant integers", which computes:
+    ///
+    /// v = (B^2 - 1) / d - B
+    ///
+    /// where B is `2^Digit::BITS`. Below, casting to Digit is the "- B"
+    /// operation of the above equation, as d is normalized. It's not as verbose
+    /// as algorithm (2) as we make use of double-`Digit` division explicitly
+    /// as a `Digit` in this library always allows a builtin double-digit type
+    /// from Rust.
+    #[inline]
+    pub(crate) const fn reciprocal_word(d: Digit) -> Digit {
+        debug_assert!(d >> (Digit::BITS - 1) == 1);
+        (DDigit::MAX / d as DDigit) as Digit
+    }
+
+    /// (q, r) <- DIV2BY1(<u_1, u_0>, d, v) from Moller and Granlund, "Improved
+    /// division by invariant integers".
+    /// In: B/2 <= d < B, u_1 < d, v = (B^2 - 1) / d - B
+    #[inline(always)]
+    pub(crate) fn div_2_by_1(
+        u1: Digit,
+        u0: Digit,
+        d: Digit,
+        v: Digit,
+    ) -> (Digit, Digit) {
+        debug_assert!(d >> (Digit::BITS - 1) == 1);
+        debug_assert!(u1 < d);
+        // (1) ⟨q1, q0⟩ <- v u1
+        // (2) ⟨q1, q0⟩ <- ⟨q1, q0⟩ + <u1, u0>
+        let q: DDigit = (v as DDigit * u1 as DDigit)
+            + (((u1 as DDigit) << Digit::BITS) | u0 as DDigit);
+        let mut q1 = (q >> Digit::BITS) as Digit;
+        let q0 = q as Digit;
+        // (3) q1 <- (q1 + 1) mod B
+        q1 = q1.wrapping_add(1);
+        // (4) r <- (u0 - q1 d) mod B
+        let mut r = u0.wrapping_sub(q1.wrapping_mul(d));
+        // (5) if r > q0
+        if r > q0 {
+            // (6) q1 <- (q1 - 1) mod B
+            q1 = q1.wrapping_sub(1);
+            // (7) r <- (r + d) mod B
+            r = r.wrapping_add(d);
+        }
+        // (8) if r >= d
+        if r >= d {
+            // (9) q1 <- q1 + 1
+            q1 += 1;
+            // (10) r <- r - d
+            r -= d;
+        }
+        // (11) return q1, r
+        (q1, r)
+    }
+
+    /// (Q, r) <- DIV_NBY1(U, d), algorithm 7 from Moller and Granlund,
+    /// "Improved division by invariant integers".
+    /// In: U = <u_{n-1}, ..., u0>, B/2 <= d < B
+    /// Out: Q = <q_{n-1}, ..., q0>
+    ///
+    /// v is step (1) of algorithm 7, taken as input to this function, which
+    /// is v <- RECIPROCAL_WORD(d).
+    ///
+    /// When k is 0, d is normalized.
+    ///
+    /// "To also handle unnormalised divisors, we select a shift count k such
+    /// that B/2 <= 2^k d < B. Alg. 7 can then be applied to the shifted
+    /// operands 2^k U and 2^k d. The quotient is unchanged by this
+    /// transformation, while the resulting remainder has to be shifted k bits
+    /// right at the end. Shifting of U can be done on the fly in the main
+    /// loop."
+    pub(crate) fn div_n_by_1_inplace(
+        u: &mut Self,
+        d: Digit,
+        v: Digit,
+        k: u32,
+    ) -> Digit {
+        debug_assert!(d >> (Digit::BITS - 1) == 1);
+        debug_assert!(k < Digit::BITS);
+        debug_assert!((d >> k) << k == d);
+        let n = u.vec.len();
+        if n == 0 {
+            return 0;
+        }
+        let mut r: Digit;
+        if k == 0 {
+            // (2) r <- 0
+            r = 0;
+            // (3) for j = n - 1, ..., 0
+            for j in (0..n).rev() {
+                // (4) (qj, r) <- DIV2BY1(<r, uj>, d, v)
+                let (qj, rj) = Self::div_2_by_1(r, u.vec[j], d, v);
+                u.vec[j] = qj;
+                r = rj;
+            }
+        } else {
+            /* Unnormalized divisor case */
+            let compl_k = Digit::BITS - k;
+            r = u.vec[n - 1] >> compl_k;
+            // (3) for j = n - 1, ..., 0
+            for j in (0..n).rev() {
+                let uj = if j == 0 {
+                    u.vec[0] << k
+                } else {
+                    (u.vec[j] << k) | (u.vec[j - 1] >> compl_k)
+                };
+                // (4) (qj, r) <- DIV2BY1(<r, uj>, d, v)
+                let (qj, rj) = Self::div_2_by_1(r, uj, d, v);
+                u.vec[j] = qj;
+                r = rj;
+            }
+            r >>= k;
+        }
+        u.trim();
+        r
     }
 
     /// In div_algo_binary(), (1) should already have been accounted for and
@@ -548,6 +666,90 @@ impl Arbi {
         let mut rem: Arbi = Arbi::zero();
         Self::tdivide(&mut quot, &mut rem, self, other);
         (quot, rem)
+    }
+}
+
+#[cfg(test)]
+mod test_div_by_reciprocal {
+    use super::*;
+    use crate::util::test::{get_seedable_rng, get_uniform_die, Distribution};
+    use alloc::vec::Vec;
+
+    const B_HALF: Digit = 1 << (Digit::BITS - 1);
+
+    fn assert_div_2_by_1(u1: Digit, u0: Digit, d: Digit) {
+        let v = Arbi::reciprocal_word(d);
+        let u = ((u1 as DDigit) << Digit::BITS) | u0 as DDigit;
+        let expected = ((u / d as DDigit) as Digit, (u % d as DDigit) as Digit);
+        assert_eq!(
+            Arbi::div_2_by_1(u1, u0, d, v),
+            expected,
+            "u1 = {}, u0 = {}, d = {}",
+            u1,
+            u0,
+            d
+        );
+    }
+
+    #[test]
+    fn reciprocal_word_extremes() {
+        assert_eq!(Arbi::reciprocal_word(B_HALF), Digit::MAX);
+        assert_eq!(Arbi::reciprocal_word(Digit::MAX), 1);
+    }
+
+    #[test]
+    fn div_2_by_1_extremes() {
+        for d in [B_HALF, B_HALF + 1, Digit::MAX - 1, Digit::MAX] {
+            for u1 in [0, 1, d / 2, d - 2, d - 1] {
+                for u0 in [0, 1, d - 1, d, d.wrapping_add(1), Digit::MAX] {
+                    assert_div_2_by_1(u1, u0, d);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn div_2_by_1_smoke() {
+        let (mut rng, _) = get_seedable_rng();
+        let die = get_uniform_die(Digit::MIN, Digit::MAX);
+        for _ in 0..100000 {
+            let d = die.sample(&mut rng) | B_HALF;
+            let u1 = die.sample(&mut rng) % d;
+            let u0 = die.sample(&mut rng);
+            assert_div_2_by_1(u1, u0, d);
+        }
+    }
+
+    #[test]
+    fn div_n_by_1_inplace_smoke() {
+        let (mut rng, _) = get_seedable_rng();
+        let die = get_uniform_die(Digit::MIN, Digit::MAX);
+        let die_size = get_uniform_die(0usize, 12);
+        let die_shift = get_uniform_die(0u32, Digit::BITS - 1);
+        for i in 0..20000 {
+            let divisor = ((die.sample(&mut rng)
+                >> die_shift.sample(&mut rng))
+                & !(i % 2))
+                .max(1);
+            let digits: Vec<Digit> = (0..die_size.sample(&mut rng))
+                .map(|_| die.sample(&mut rng))
+                .collect();
+            let u = Arbi::from_digits(digits, false);
+            let mut expected_q = u.clone();
+            let expected_r =
+                Arbi::div_algo_digit_inplace(&mut expected_q, divisor);
+            let k = divisor.leading_zeros();
+            let d = divisor << k;
+            let mut q = u.clone();
+            let r = Arbi::div_n_by_1_inplace(
+                &mut q,
+                d,
+                Arbi::reciprocal_word(d),
+                k,
+            );
+            assert_eq!(q, expected_q, "u = {}, divisor = {}", u, divisor);
+            assert_eq!(r, expected_r, "u = {}, divisor = {}", u, divisor);
+        }
     }
 }
 
