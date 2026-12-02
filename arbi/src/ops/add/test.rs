@@ -399,3 +399,60 @@ mod test_sub_with_integral {
         }
     }
 }
+
+#[cfg(test)]
+mod slices {
+    use crate::ops::add::impls::{s_add, s_sub};
+    use crate::util::test::{get_seedable_rng, Rng};
+    use crate::{Arbi, Digit};
+    use alloc::vec;
+    use alloc::vec::Vec;
+
+    fn to_arbi(digits: &[Digit], top: bool) -> Arbi {
+        let mut x = Arbi::zero();
+        x.vec = digits.to_vec();
+        x.vec.push(top as Digit);
+        x.trim();
+        x
+    }
+
+    fn digits(rng: &mut impl Rng, n: usize, which: usize) -> Vec<Digit> {
+        match which % 3 {
+            0 => (0..n).map(|_| rng.gen()).collect(),
+            1 => vec![Digit::MAX; n],
+            _ => vec![0; n],
+        }
+    }
+
+    #[test]
+    fn add_and_sub_match_arbi() {
+        let (mut rng, _) = get_seedable_rng();
+        for m in 1..=12 {
+            for n in 1..=m {
+                for which in 0..9 {
+                    let a = digits(&mut rng, m, which / 3);
+                    let b = digits(&mut rng, n, which);
+                    let (a_arbi, b_arbi) =
+                        (to_arbi(&a, false), to_arbi(&b, false));
+
+                    let mut r: Vec<Digit> = (0..m).map(|_| rng.gen()).collect();
+                    let carry = s_add(&mut r, &a, &b);
+                    assert_eq!(to_arbi(&r, carry), &a_arbi + &b_arbi);
+
+                    let mut r: Vec<Digit> = (0..m).map(|_| rng.gen()).collect();
+                    let borrow = s_sub(&mut r, &a, &b);
+                    assert_eq!(borrow, a_arbi < b_arbi);
+                    if !borrow {
+                        assert_eq!(to_arbi(&r, false), &a_arbi - &b_arbi);
+                    } else {
+                        let wrapped = (Arbi::one()
+                            << (m * Digit::BITS as usize))
+                            + &a_arbi
+                            - &b_arbi;
+                        assert_eq!(to_arbi(&r, false), wrapped);
+                    }
+                }
+            }
+        }
+    }
+}
