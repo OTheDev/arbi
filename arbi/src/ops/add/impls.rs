@@ -1,5 +1,5 @@
 /*
-Copyright 2025 Owain Davies
+Copyright 2025-2026 Owain Davies
 SPDX-License-Identifier: Apache-2.0 OR MIT
 */
 
@@ -73,30 +73,30 @@ pub(crate) fn s_iadd(a: &mut [Digit], b: &[Digit]) -> bool {
 pub(crate) fn s_add_digit(r: &mut [Digit], a: &[Digit], b: Digit) -> bool {
     debug_assert_eq!(r.len(), a.len());
     debug_assert!(!a.is_empty());
-    let mut carry = b;
-    for (r_digit, &a_digit) in r.iter_mut().zip(a.iter()) {
-        let sum = a_digit.wrapping_add(carry);
-        carry = (sum < carry) as Digit;
-        *r_digit = sum;
+    let (tmp, mut carry) = a[0].overflowing_add(b);
+    r[0] = tmp;
+    let mut i = 1;
+    while carry && i < a.len() {
+        let (tmp, overflow) = a[i].overflowing_add(1);
+        r[i] = tmp;
+        carry = overflow;
+        i += 1;
     }
-    carry != 0
+    r[i..].copy_from_slice(&a[i..]);
+    carry
 }
 
 /// r[0:n] = a[0:n] + b[0:n], returns carry
 pub(crate) fn s_add_aligned(r: &mut [Digit], a: &[Digit], b: &[Digit]) -> bool {
     debug_assert_eq!(r.len(), a.len());
     debug_assert_eq!(r.len(), b.len());
-    let mut carry = 0;
-    for ((r_digit, &a_digit), &b_digit) in
+    let mut carry = false;
+    for ((r_digit, a_digit), b_digit) in
         r.iter_mut().zip(a.iter()).zip(b.iter())
     {
-        let tmp = a_digit.wrapping_add(carry);
-        carry = (tmp < carry) as Digit;
-        let sum = tmp.wrapping_add(b_digit);
-        carry += (sum < b_digit) as Digit;
-        *r_digit = sum;
+        uaddc(r_digit, *a_digit, *b_digit, &mut carry);
     }
-    carry != 0
+    carry
 }
 
 /// r[0:m] = a[0:m] + b[0:n], assumes m >= n, returns carry
@@ -205,29 +205,30 @@ pub(crate) fn s_isub(a: &mut [Digit], b: &[Digit]) -> bool {
 pub(crate) fn s_sub_digit(r: &mut [Digit], a: &[Digit], b: Digit) -> bool {
     debug_assert_eq!(r.len(), a.len());
     debug_assert!(!a.is_empty());
-    let mut borrow = b;
-    for (r_digit, &a_digit) in r.iter_mut().zip(a.iter()) {
-        let cy = (a_digit < borrow) as Digit;
-        *r_digit = a_digit.wrapping_sub(borrow);
-        borrow = cy;
+    let (tmp, mut borrow) = a[0].overflowing_sub(b);
+    r[0] = tmp;
+    let mut i = 1;
+    while borrow && i < a.len() {
+        let (tmp, overflow) = a[i].overflowing_sub(1);
+        r[i] = tmp;
+        borrow = overflow;
+        i += 1;
     }
-    borrow != 0
+    r[i..].copy_from_slice(&a[i..]);
+    borrow
 }
 
 /// r[0:n] = a[0:n] - b[0:n], returns borrow
 pub(crate) fn s_sub_aligned(r: &mut [Digit], a: &[Digit], b: &[Digit]) -> bool {
     debug_assert_eq!(r.len(), a.len());
     debug_assert_eq!(r.len(), b.len());
-    let mut borrow = 0;
-    for ((r_digit, &a_digit), &b_digit) in
+    let mut borrow = false;
+    for ((r_digit, a_digit), b_digit) in
         r.iter_mut().zip(a.iter()).zip(b.iter())
     {
-        let tmp = b_digit.wrapping_add(borrow);
-        borrow = (tmp < borrow) as Digit;
-        borrow += (a_digit < tmp) as Digit;
-        *r_digit = a_digit.wrapping_sub(tmp);
+        usubb(r_digit, *a_digit, *b_digit, &mut borrow);
     }
-    borrow != 0
+    borrow
 }
 
 /// r[0:m] = a[0:m] - b[0:n], assumes m >= n, returns borrow

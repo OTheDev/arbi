@@ -12,7 +12,7 @@ use alloc::vec::Vec;
 ///
 /// Determined empirically via `tune_divide_and_conquer_cutoff` below. Revisit
 /// each time multiplication code becomes faster.
-const FROM_STR_DIVIDE_AND_CONQUER_CUTOFF: usize = 1000;
+const FROM_STR_DIVIDE_AND_CONQUER_CUTOFF: usize = 400;
 
 impl Arbi {
     /// Assign the integer value the provided string represents to this `Arbi`
@@ -542,10 +542,10 @@ mod tests {
             FROM_STR_DIVIDE_AND_CONQUER_CUTOFF
         );
 
-        let candidates = [400usize, 600, 800, 1000, 1200, 1600, 2400];
+        let candidates = [200usize, 300, 400, 500, 600, 800, 1000];
         let sizes = [
-            500usize, 700, 900, 1100, 1300, 1600, 2000, 2500, 3000, 4096, 5000,
-            8192, 11111, 16384,
+            250usize, 350, 450, 550, 700, 900, 1100, 1300, 1600, 2000, 2500,
+            3000, 4096, 5000, 8192, 11111, 16384,
         ];
         std::print!("\n{:>8}", "batches");
         for cutoff in candidates {

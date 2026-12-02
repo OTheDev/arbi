@@ -1,9 +1,5 @@
 /*
-<<<<<<< HEAD:arbi/src/multiplication.rs
 Copyright 2024-2026 Owain Davies
-=======
-Copyright 2025 Owain Davies
->>>>>>> 62c420c (optimize mult):arbi/src/ops/mul/test.rs
 SPDX-License-Identifier: Apache-2.0 OR MIT
 */
 
@@ -593,6 +589,302 @@ mod test_mul_with_integral {
             assert_eq!(rhs * lhs_arbi.clone(), expected);
             lhs_arbi *= rhs;
             assert_eq!(lhs_arbi, expected);
+        }
+    }
+}
+
+#[cfg(test)]
+mod algorithms {
+    use crate::ops::mul::impls::{
+        s_mul_general, s_mul_gradeschool, s_mul_karatsuba_aligned,
+        s_mul_toomcook3_aligned,
+    };
+    use crate::ops::mul::square::s_square;
+    use crate::ops::mul::{
+        aligned_scratch_size, karatsuba_aligned_scratch_size, scratch_size,
+        square_scratch_size, toomcook3_aligned_scratch_size,
+        MUL_KARATSUBA_CUTOFF, MUL_SQUARE_KARATSUBA_CUTOFF,
+        MUL_SQUARE_TOOMCOOK3_CUTOFF, MUL_TOOMCOOK3_CUTOFF,
+    };
+    use crate::util::test::{get_seedable_rng, Rng};
+    use crate::{Arbi, Digit};
+    use alloc::vec;
+    use alloc::vec::Vec;
+
+    /// Helps reach parts uniformly distributed random numbers might not reach
+    const NUM_PATTERNS: usize = 8;
+
+    fn pattern(rng: &mut impl Rng, n: usize, which: usize) -> Vec<Digit> {
+        let mut x: Vec<Digit> = (0..n).map(|_| rng.gen()).collect();
+        let which = if n < 3 { which % 3 } else { which };
+        match which % NUM_PATTERNS {
+            0 => {}
+            1 => x.fill(Digit::MAX),
+            2 => {
+                x.fill(0);
+                x[n - 1] = 1;
+            }
+            3 => {
+                let k = (n + 1) / 2;
+                x[k / 2..k].fill(0);
+                x[k + (n - k) / 2..].fill(0);
+            }
+            4 => {
+                let k = (n + 2) / 3;
+                x[k / 2..k].fill(0);
+                x[k + k / 2..2 * k].fill(0);
+                x[2 * k + (n - 2 * k) / 2..].fill(0);
+            }
+            5 => {
+                let k = (n + 2) / 3;
+                x[..k].fill(0);
+                x[2 * k..].fill(0);
+            }
+            6 => {
+                let i = rng.gen_range(0..n);
+                let j = rng.gen_range(i..n);
+                x[i..j].fill(0);
+            }
+            _ => {
+                let i = rng.gen_range(0..n);
+                let j = rng.gen_range(i..n);
+                x[i..j].fill(Digit::MAX);
+            }
+        }
+        x
+    }
+
+    fn gradeschool(a: &[Digit], b: &[Digit]) -> Vec<Digit> {
+        let mut r = vec![0; a.len() + b.len()];
+        if a.len() >= b.len() {
+            s_mul_gradeschool(&mut r, a, b);
+        } else {
+            s_mul_gradeschool(&mut r, b, a);
+        }
+        r
+    }
+
+    fn arbitrary_digits(rng: &mut impl Rng, n: usize) -> Vec<Digit> {
+        (0..n).map(|_| rng.gen()).collect()
+    }
+
+    fn assert_karatsuba(rng: &mut impl Rng, a: &[Digit], b: &[Digit]) {
+        let n = a.len();
+        let mut r = arbitrary_digits(rng, 2 * n);
+        let mut scratch =
+            arbitrary_digits(rng, karatsuba_aligned_scratch_size(n));
+        s_mul_karatsuba_aligned(&mut r, a, b, &mut scratch);
+        assert_eq!(r, gradeschool(a, b), "karatsuba: n = {}", n);
+    }
+
+    fn assert_toomcook3(rng: &mut impl Rng, a: &[Digit], b: &[Digit]) {
+        let n = a.len();
+        let mut r = arbitrary_digits(rng, 2 * n);
+        let mut scratch =
+            arbitrary_digits(rng, toomcook3_aligned_scratch_size(n));
+        s_mul_toomcook3_aligned(&mut r, a, b, &mut scratch);
+        assert_eq!(r, gradeschool(a, b), "toomcook3: n = {}", n);
+    }
+
+    fn assert_general(rng: &mut impl Rng, a: &[Digit], b: &[Digit]) {
+        let (m, n) = (a.len(), b.len());
+        let expected = gradeschool(a, b);
+
+        let mut r = arbitrary_digits(rng, m + n);
+        let mut scratch = arbitrary_digits(rng, scratch_size(m, n));
+        s_mul_general(&mut r, a, b, &mut scratch);
+        assert_eq!(r, expected, "general: m = {}, n = {}", m, n);
+
+        let mut r = arbitrary_digits(rng, m + n);
+        let mut scratch = arbitrary_digits(rng, scratch_size(n, m));
+        s_mul_general(&mut r, b, a, &mut scratch);
+        assert_eq!(r, expected, "general: m = {}, n = {}", n, m);
+    }
+
+    fn assert_square(rng: &mut impl Rng, a: &[Digit]) {
+        let n = a.len();
+        let mut r = arbitrary_digits(rng, 2 * n);
+        let mut scratch = arbitrary_digits(rng, square_scratch_size(n));
+        s_square(&mut r, a, &mut scratch);
+        assert_eq!(r, gradeschool(a, a), "square: n = {}", n);
+    }
+
+    #[test]
+    fn scratch_sizes_are_nondecreasing() {
+        for n in 1..(20 * MUL_TOOMCOOK3_CUTOFF) {
+            assert!(
+                aligned_scratch_size(n) <= aligned_scratch_size(n + 1),
+                "n = {}",
+                n
+            );
+        }
+    }
+
+    #[test]
+    fn karatsuba_every_small_size() {
+        let (mut rng, _) = get_seedable_rng();
+        for n in 3..=(3 * MUL_KARATSUBA_CUTOFF + 4) {
+            for p in 0..(NUM_PATTERNS * NUM_PATTERNS) {
+                let a = pattern(&mut rng, n, p / NUM_PATTERNS);
+                let b = pattern(&mut rng, n, p);
+                assert_karatsuba(&mut rng, &a, &b);
+            }
+            let a = pattern(&mut rng, n, 0);
+            assert_karatsuba(&mut rng, &a, &a);
+        }
+    }
+
+    #[test]
+    fn karatsuba_deep_recursion() {
+        let (mut rng, _) = get_seedable_rng();
+        for n in [
+            MUL_TOOMCOOK3_CUTOFF - 1,
+            MUL_TOOMCOOK3_CUTOFF,
+            16 * MUL_KARATSUBA_CUTOFF - 1,
+            16 * MUL_KARATSUBA_CUTOFF,
+            16 * MUL_KARATSUBA_CUTOFF + 1,
+            33 * MUL_KARATSUBA_CUTOFF + 7,
+        ] {
+            for p in 0..NUM_PATTERNS {
+                let a = pattern(&mut rng, n, p);
+                let b = pattern(&mut rng, n, p + 3);
+                assert_karatsuba(&mut rng, &a, &b);
+            }
+        }
+    }
+
+    #[test]
+    fn toomcook3_smallest_sizes() {
+        let (mut rng, _) = get_seedable_rng();
+        for n in 32..=80 {
+            for p in 0..(NUM_PATTERNS * NUM_PATTERNS) {
+                let a = pattern(&mut rng, n, p / NUM_PATTERNS);
+                let b = pattern(&mut rng, n, p);
+                assert_toomcook3(&mut rng, &a, &b);
+            }
+        }
+    }
+
+    #[test]
+    fn toomcook3_around_cutoff_and_recursive() {
+        let (mut rng, _) = get_seedable_rng();
+        let c = MUL_TOOMCOOK3_CUTOFF;
+        for n in [c - 1, c, c + 1, c + 2, c + 3, 3 * c - 10, 3 * c - 9]
+            .into_iter()
+            .chain(3 * c - 8..=3 * c + 3)
+            .chain([9 * c + 1])
+        {
+            for p in 0..(2 * NUM_PATTERNS) {
+                let a = pattern(&mut rng, n, p / 2);
+                let b = pattern(&mut rng, n, p + 1);
+                assert_toomcook3(&mut rng, &a, &b);
+            }
+        }
+    }
+
+    #[test]
+    fn general_equal_sizes_around_cutoffs() {
+        let (mut rng, _) = get_seedable_rng();
+        for c in [MUL_KARATSUBA_CUTOFF, MUL_TOOMCOOK3_CUTOFF] {
+            for n in (c - 1)..=(c + 2) {
+                for p in 0..NUM_PATTERNS {
+                    let a = pattern(&mut rng, n, p);
+                    let b = pattern(&mut rng, n, p + 1);
+                    assert_general(&mut rng, &a, &b);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn general_unequal_sizes() {
+        let (mut rng, _) = get_seedable_rng();
+        let (kc, tc) = (MUL_KARATSUBA_CUTOFF, MUL_TOOMCOOK3_CUTOFF);
+        for n in [1, 2, kc - 1, kc, kc + 1, kc + 2, 2 * kc + 1, tc, tc + 1] {
+            let ms = [
+                n + 1,
+                n + 2,
+                n + kc,
+                n + kc + 1,
+                2 * n - 1,
+                2 * n,
+                2 * n + 1,
+                3 * n + n / 2,
+                5 * n,
+                7 * n + kc + 1,
+                23 * n + 5,
+            ];
+            for m in ms {
+                if m <= n {
+                    continue;
+                }
+                for p in 0..NUM_PATTERNS {
+                    let a = pattern(&mut rng, m, p);
+                    let b = pattern(&mut rng, n, p + 1);
+                    assert_general(&mut rng, &a, &b);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn general_unequal_sizes_smoke() {
+        let (mut rng, _) = get_seedable_rng();
+        for _ in 0..300 {
+            let m = rng.gen_range(1..(3 * MUL_TOOMCOOK3_CUTOFF));
+            let n = rng.gen_range(1..=m);
+            let a = pattern(&mut rng, m, 0);
+            let b = pattern(&mut rng, n, 0);
+            assert_general(&mut rng, &a, &b);
+        }
+    }
+
+    #[test]
+    fn square_around_cutoffs() {
+        let (mut rng, _) = get_seedable_rng();
+        for c in [MUL_SQUARE_KARATSUBA_CUTOFF, MUL_SQUARE_TOOMCOOK3_CUTOFF] {
+            for n in [c - 1, c, c + 1, c + 2, 2 * c + 1, 3 * c, 4 * c + 3] {
+                for p in 0..NUM_PATTERNS {
+                    let a = pattern(&mut rng, n, p);
+                    assert_square(&mut rng, &a);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn through_public_api() {
+        let (mut rng, _) = get_seedable_rng();
+        let tc = MUL_TOOMCOOK3_CUTOFF;
+        for (m, n) in [(tc + 1, tc + 1), (3 * tc, tc + 7), (2 * tc + 1, 40)] {
+            for p in 0..NUM_PATTERNS {
+                let mut a = Arbi::zero();
+                let mut b = Arbi::zero();
+                a.vec = pattern(&mut rng, m, p);
+                b.vec = pattern(&mut rng, n, p + 1);
+                a.trim();
+                b.trim();
+                if a.is_zero() || b.is_zero() {
+                    continue;
+                }
+                b.negate_mut();
+
+                let mut expected = Arbi::zero();
+                expected.vec = gradeschool(&a.vec, &b.vec);
+                expected.trim();
+                expected.negate_mut();
+                assert_eq!(&a * &b, expected);
+                assert_eq!(&b * &a, expected);
+                let mut c = a.clone();
+                c *= &b;
+                assert_eq!(c, expected);
+
+                let mut expected = Arbi::zero();
+                expected.vec = gradeschool(&a.vec, &a.vec);
+                expected.trim();
+                assert_eq!(&a * &a, expected);
+                assert_eq!(a.clone() * a.clone(), expected);
+            }
         }
     }
 }

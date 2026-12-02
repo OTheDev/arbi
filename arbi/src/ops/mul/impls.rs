@@ -1,5 +1,5 @@
 /*
-Copyright 2025 Owain Davies
+Copyright 2025-2026 Owain Davies
 SPDX-License-Identifier: Apache-2.0 OR MIT
 */
 
@@ -194,6 +194,7 @@ pub(crate) fn s_mul_karatsuba_aligned(
 ) {
     debug_assert_eq!(a.len(), b.len());
     debug_assert!(r.len() >= 2 * a.len());
+    debug_assert!(a.len() >= 2);
 
     /* (1) Split a, b into two parts: a0, a1 and b0, b1 */
     let n = a.len();
@@ -217,7 +218,9 @@ pub(crate) fn s_mul_karatsuba_aligned(
             s_sub(&mut r[0..k], a0, a1);
         }
         Less => {
-            s_sub(&mut r[0..k], a1, a0);
+            // nr digits enough for a0 since a0 < a1 and num_digits(a1) = nr
+            s_sub(&mut r[0..nr], a1, &a0[..nr]);
+            r[nr..k].fill(0);
             sa = true;
         }
         Equal => {
@@ -229,7 +232,9 @@ pub(crate) fn s_mul_karatsuba_aligned(
             s_sub(&mut r[k..2 * k], b0, b1);
         }
         Less => {
-            s_sub(&mut r[k..2 * k], b1, b0);
+            // nr digits enough for b0 since b0 < b1 and num_digits(b1) = nr
+            s_sub(&mut r[k..k + nr], b1, &b0[..nr]);
+            r[k + nr..2 * k].fill(0);
             sb = true;
         }
         Equal => {
@@ -237,7 +242,7 @@ pub(crate) fn s_mul_karatsuba_aligned(
         }
     }
 
-    // Zero only what we use directly, other multiplication routines do the same.
+    // Zero only what we use directly
     scratch[..2 * k + 2].fill(0);
     let (vneg1_buf, recursive_scratch) = scratch.split_at_mut(2 * k + 2);
 
@@ -266,7 +271,10 @@ pub(crate) fn s_mul_karatsuba_aligned(
     }
 
     /* (4) Recomposition (v0, vinf already in r[0..2*k] and r[2*k..2*k+2*nr]) */
-    s_iadd(&mut r[k..], vmid_buf);
+    s_iadd(
+        &mut r[k..2 * n],
+        &vmid_buf[..core::cmp::min(2 * k + 2, 2 * n - k)],
+    );
 }
 
 /*
@@ -318,6 +326,7 @@ pub(crate) fn s_mul_toomcook3_aligned(
 ) {
     debug_assert_eq!(a.len(), b.len());
     debug_assert!(r.len() >= 2 * a.len());
+    debug_assert!(a.len() >= 32);
 
     let n = a.len();
     let k = (n + 2) / 3;
@@ -330,7 +339,7 @@ pub(crate) fn s_mul_toomcook3_aligned(
     let b1 = &b[k..2 * k];
     let b2 = &b[2 * k..];
 
-    // Zero only what we use directly, other multiplication routines do the same.
+    // Zero only what we use directly
     scratch[..8 * k + 18].fill(0);
 
     let (eval_buf, scratch) = scratch.split_at_mut(2 * (k + 3));
@@ -396,14 +405,14 @@ pub(crate) fn s_mul_toomcook3_aligned(
     match s_cmp(&eval_a[..eval_a_len], a1) {
         Ordering::Less => {
             // |a1| > |a0 + a2|
-            s_isub_aligned_from_other(eval_a, a1);
+            s_isub_aligned_from_other(&mut eval_a[..k], a1);
             w3_is_neg = !w3_is_neg;
         }
         Ordering::Equal => {
             eval_a.fill(0);
         }
         Ordering::Greater => {
-            s_isub(&mut eval_a[..eval_a_len], a1);
+            s_isub(eval_a, a1);
         }
     }
 
@@ -416,14 +425,14 @@ pub(crate) fn s_mul_toomcook3_aligned(
     match s_cmp(&eval_b[..eval_b_len], b1) {
         Ordering::Less => {
             // |b1| > |b0 + b2|
-            s_isub_aligned_from_other(eval_b, b1);
+            s_isub_aligned_from_other(&mut eval_b[..k], b1);
             w3_is_neg = !w3_is_neg;
         }
         Ordering::Equal => {
             eval_b.fill(0);
         }
         Ordering::Greater => {
-            s_isub(&mut eval_b[..eval_b_len], b1);
+            s_isub(eval_b, b1);
         }
     }
 
@@ -431,6 +440,9 @@ pub(crate) fn s_mul_toomcook3_aligned(
 
     /* (5) w4 = a2 * b2 */
     s_mul_aligned(&mut r[4 * k..4 * k + 2 * nr], a2, b2, scratch);
+
+    // Zeroed for recomposition
+    r[2 * k..4 * k].fill(0);
 
     /*
      *  Interpolation
@@ -465,7 +477,7 @@ pub(crate) fn s_mul_toomcook3_aligned(
     s_ishr(w3p_buf, 1);
 
     /* w1 = (w1 - w0) */
-    s_sub(w1p_buf, w1_buf, w0_buf);
+    s_sub(&mut w1p_buf[..2 * (k + 2)], w1_buf, w0_buf);
 
     /* w2 = (w2 - w1)/2 */
     s_isub(w2_buf, w1p_buf);
@@ -485,9 +497,9 @@ pub(crate) fn s_mul_toomcook3_aligned(
      * Recomposition. w0_buf and w4_buf are already in r[..2*k] and
      * r[4*k..4*k+2*nr], respectively.
      */
-    s_iadd(&mut r[k..], w3p_buf);
-    s_iadd(&mut r[2 * k..], w1p_buf);
-    s_iadd(&mut r[3 * k..], w2_buf);
+    s_iadd(&mut r[k..2 * n], w3p_buf);
+    s_iadd(&mut r[2 * k..2 * n], w1p_buf);
+    s_iadd(&mut r[3 * k..2 * n], w2_buf);
 }
 
 /* Higher-Level Multiplication Routines */
@@ -509,6 +521,21 @@ pub(crate) fn s_mul_aligned(
     }
 }
 
+/// r[0:m+n] = a[0:m] * b[0:n]
+/*
+Based on section 1.3.5 (Unbalanced Multiplication) of Brent and Zimmermann,
+Modern Computer Arithmetic.
+
+"Assume the larger operand has size m, and the smaller has size n <= m...
+When m is an exact multiple of n, say m = kn, a trivial strategy is to cut
+the larger operand into k pieces..."
+
+When m is not an exact multiple of n, this library cuts the larger operand
+into pieces of n digits, except the last which will have m mod n < n digits.
+The product of smaller operand (n digits) with the last piece (m mod n < n)
+digits is also an unbalanced multiplication, which can be computed by applying
+this function recursively.
+*/
 pub(crate) fn s_mul_general(
     r: &mut [Digit],
     a: &[Digit],
@@ -518,10 +545,33 @@ pub(crate) fn s_mul_general(
     debug_assert!(!a.is_empty() && !b.is_empty());
     debug_assert!(r.len() >= a.len() + b.len());
     let (a, b) = if a.len() >= b.len() { (a, b) } else { (b, a) };
-    if a.len() == b.len() {
-        s_mul_aligned(r, a, b, scratch);
-    } else {
+    let (m, n) = (a.len(), b.len());
+    if n <= MUL_KARATSUBA_CUTOFF {
         s_mul_gradeschool(r, a, b);
+        return;
+    }
+    if m == n {
+        s_mul_aligned(r, a, b, scratch);
+        return;
+    }
+
+    // Cut larger operand a into "piece"s, terminology borrowed from Brent
+    // and Zimmermann.
+    // a = a0 * B^(0n) + a1 * B^(1n) + a2 * B^(2n) + ...
+    // Each "piece" has n digits, except maybe the last (if m is not an exact
+    // multiple of n), in which case the last "piece" has m mod n < n digits.
+    // Then sum the ai * B^(in) * b
+    let (buffer, scratch) = scratch.split_at_mut(2 * n);
+    s_mul_aligned(&mut r[..2 * n], &a[..n], b, scratch);
+    r[2 * n..m + n].fill(0);
+    for (i, a_i) in a.chunks(n).enumerate().skip(1) {
+        let piece = &mut buffer[..a_i.len() + n];
+        if a_i.len() == n {
+            s_mul_aligned(piece, a_i, b, scratch);
+        } else {
+            s_mul_general(piece, b, a_i, scratch);
+        }
+        s_iadd(&mut r[i * n..m + n], piece);
     }
 }
 
@@ -537,13 +587,8 @@ impl Arbi {
             let mut scratch = vec![0; square_scratch_size(a.size())];
             s_square(&mut r.vec, &a.vec, &mut scratch);
         } else {
-            let (_asize, bsize, a_digits, b_digits) = if a.size() >= b.size() {
-                (a.size(), b.size(), &a.vec, &b.vec)
-            } else {
-                (b.size(), a.size(), &b.vec, &a.vec)
-            };
-            let mut scratch = vec![0; scratch_size(bsize)];
-            s_mul_general(&mut r.vec, a_digits, b_digits, &mut scratch);
+            let mut scratch = vec![0; scratch_size(a.size(), b.size())];
+            s_mul_general(&mut r.vec, &a.vec, &b.vec, &mut scratch);
         }
         r.neg = a.neg ^ b.neg;
         r.trim();
@@ -569,13 +614,8 @@ impl Arbi {
         }
         r.vec.clear();
         r.vec.resize(a.size() + b.size(), 0);
-        let (_asize, bsize, a_digits, b_digits) = if a.size() >= b.size() {
-            (a.size(), b.size(), &a.vec, &b.vec)
-        } else {
-            (b.size(), a.size(), &b.vec, &a.vec)
-        };
-        let mut scratch = vec![0; scratch_size(bsize)];
-        s_mul_general(&mut r.vec, a_digits, b_digits, &mut scratch);
+        let mut scratch = vec![0; scratch_size(a.size(), b.size())];
+        s_mul_general(&mut r.vec, a.vec, b.vec, &mut scratch);
         r.neg = a.neg ^ b.neg;
         r.trim();
     }

@@ -1,5 +1,5 @@
 /*
-Copyright 2025 Owain Davies
+Copyright 2025-2026 Owain Davies
 SPDX-License-Identifier: Apache-2.0 OR MIT
 */
 
@@ -12,15 +12,12 @@ pub(crate) fn s_shr(r: &mut [Digit], a: &[Digit], shift: u32) -> Digit {
     debug_assert!(!a.is_empty());
 
     let compl = Digit::BITS - shift;
-    let res = a[0].wrapping_shl(compl);
-    let mut lo = a[0].wrapping_shr(shift);
-    for i in 1..a.len() {
-        let hi = a[i];
-        r[i - 1] = lo | hi.wrapping_shl(compl);
-        lo = hi.wrapping_shr(shift);
+    let mut carry: Digit = 0;
+    for (r_digit, &a_digit) in r[..a.len()].iter_mut().zip(a.iter()).rev() {
+        *r_digit = (a_digit >> shift) | carry;
+        carry = a_digit << compl;
     }
-    r[a.len() - 1] = lo;
-    res
+    carry
 }
 
 pub(crate) fn s_ishr(a: &mut [Digit], shift: u32) -> Digit {
@@ -28,13 +25,11 @@ pub(crate) fn s_ishr(a: &mut [Digit], shift: u32) -> Digit {
     debug_assert!(!a.is_empty());
 
     let compl = Digit::BITS - shift;
-    let res = a[0].wrapping_shl(compl);
-    let mut lo = a[0].wrapping_shr(shift);
-    for i in 1..a.len() {
-        let hi = a[i];
-        a[i - 1] = lo | hi.wrapping_shl(compl);
-        lo = hi.wrapping_shr(shift);
+    let mut carry: Digit = 0;
+    for a_digit in a.iter_mut().rev() {
+        let tmp = *a_digit;
+        *a_digit = (tmp >> shift) | carry;
+        carry = tmp << compl;
     }
-    a[a.len() - 1] = lo;
-    res
+    carry
 }

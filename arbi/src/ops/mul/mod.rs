@@ -1,5 +1,5 @@
 /*
-Copyright 2025 Owain Davies
+Copyright 2025-2026 Owain Davies
 SPDX-License-Identifier: Apache-2.0 OR MIT
 */
 
@@ -11,37 +11,53 @@ pub(crate) mod square;
 mod test;
 
 /*
-
-TODO: these can be better tuned.
-
+Cutoff unit = `Digit`
 */
-pub(crate) const MUL_KARATSUBA_CUTOFF: usize = 20;
-pub(crate) const MUL_TOOMCOOK3_CUTOFF: usize = 220;
-pub(crate) const MUL_SQUARE_KARATSUBA_CUTOFF: usize = 40;
-pub(crate) const MUL_SQUARE_TOOMCOOK3_CUTOFF: usize = 220;
+pub(crate) const MUL_KARATSUBA_CUTOFF: usize = 32;
+pub(crate) const MUL_TOOMCOOK3_CUTOFF: usize = 400;
+pub(crate) const MUL_SQUARE_KARATSUBA_CUTOFF: usize = 72;
+pub(crate) const MUL_SQUARE_TOOMCOOK3_CUTOFF: usize = 400;
 
-fn scratch_size(n: usize) -> usize {
+pub(crate) fn karatsuba_aligned_scratch_size(n: usize) -> usize {
+    let k = (n + 1) / 2;
+    (2 * k + 2) + core::cmp::max(aligned_scratch_size(k), 2 * k)
+}
+
+pub(crate) fn toomcook3_aligned_scratch_size(n: usize) -> usize {
+    let k = (n + 2) / 3;
+    (8 * k + 18) + core::cmp::max(aligned_scratch_size(k + 3), 2 * (k + 3))
+}
+
+pub(crate) fn aligned_scratch_size(n: usize) -> usize {
     if n <= MUL_KARATSUBA_CUTOFF {
         // Gradeschool
         0
     } else if n <= MUL_TOOMCOOK3_CUTOFF {
-        // Karatsuba
-        2 * n + 12
+        karatsuba_aligned_scratch_size(n)
     } else {
-        // Toom-Cook 3-way
-        4 * n
+        toomcook3_aligned_scratch_size(n)
     }
 }
 
-fn square_scratch_size(n: usize) -> usize {
+pub(crate) fn scratch_size(m: usize, n: usize) -> usize {
+    let (m, n) = if m >= n { (m, n) } else { (n, m) };
+    if n <= MUL_KARATSUBA_CUTOFF {
+        // Gradeschool
+        0
+    } else if m == n {
+        aligned_scratch_size(n)
+    } else {
+        2 * n + core::cmp::max(aligned_scratch_size(n), scratch_size(n, m % n))
+    }
+}
+
+pub(crate) fn square_scratch_size(n: usize) -> usize {
     if n <= MUL_SQUARE_KARATSUBA_CUTOFF {
         // Algorithm 14.16 from Handbook of Applied Cryptography (1996)
         0
     } else if n <= MUL_SQUARE_TOOMCOOK3_CUTOFF {
-        // Karatsuba
-        2 * n + 12
+        karatsuba_aligned_scratch_size(n)
     } else {
-        // Toom-Cook 3-way
-        4 * n
+        toomcook3_aligned_scratch_size(n)
     }
 }
