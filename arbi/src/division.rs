@@ -3,9 +3,13 @@ Copyright 2024-2026 Owain Davies
 SPDX-License-Identifier: Apache-2.0 OR MIT
 */
 
+use crate::ops::div::divrem_scratch_size;
+use crate::ops::div::impls::s_divrem;
 use crate::util::to_digits::{length_digits, ToDigits};
 use crate::util::ArbiLikeView;
-use crate::{Arbi, BitCount, DDigit, Digit, SDDigit};
+use crate::{Arbi, BitCount, DDigit, Digit};
+use alloc::vec;
+use alloc::vec::Vec;
 use core::ops::{Div, DivAssign, Rem, RemAssign};
 
 impl Arbi {
@@ -198,114 +202,124 @@ impl Arbi {
         }
     }
 
+    /// First normalizes, then divides using `s_divrem()`, which makes use of
+    /// Knuth Algorithm D under DIV_RECURSIVE_CUTOFF and divide and conquer
+    /// divisions from Brent and Zimmermann and Burnikel and Ziegler over it.
     fn ddiv_algo_knuth(q: &mut Self, r: &mut Self, u: &[Digit], v: &[Digit]) {
+        debug_assert!(u.len() >= v.len() && v.len() >= 2);
+        debug_assert!(r.vec.len() == v.len());
+
         let m = u.len();
         let n = v.len();
 
-        const BASE: DDigit = Digit::MAX as DDigit + 1;
-        const B_HALF: Digit = (BASE >> 1) as Digit;
-
         /* (1) Normalize */
         // Find e such that b > 2^{e} * v_{n-1} >= b / 2
-        let v_msd: Digit = v[n - 1];
-        let mut e: u32 = 0;
-        while (v_msd << e) < B_HALF {
-            e += 1;
-        }
-
+        // let v_msd: Digit = v[n - 1];
+        // let mut e: u32 = 0;
+        // while (v_msd << e) < B_HALF {
+        //     e += 1;
+        // }
+        let e: u32 = v[n - 1].leading_zeros();
         let compl_e: u32 = Digit::BITS - e;
 
-        let mut u_norm = Arbi::zero();
-        let mut v_norm = Arbi::zero();
-        u_norm.vec.resize(m + 1, 0);
-        v_norm.vec.resize(n, 0);
+        let mut u_norm: Vec<Digit> = vec![0; m + 1];
+        let mut v_norm: Vec<Digit> = vec![0; n];
 
         // u_norm set to u * 2^{e}. Cast to ddigit as e may be 0 which would be
         // UB
-        u_norm.vec[0] = u[0] << e;
+        u_norm[0] = u[0] << e;
         for i in 1..m {
-            u_norm.vec[i] = (((u[i] as DDigit) << e)
+            u_norm[i] = (((u[i] as DDigit) << e)
                 | (u[i - 1] as DDigit >> compl_e as DDigit))
                 as Digit;
         }
-        u_norm.vec[m] = (u[m - 1] as DDigit >> compl_e) as Digit;
+        u_norm[m] = (u[m - 1] as DDigit >> compl_e) as Digit;
 
         // v_norm set to v * 2^{e}
-        v_norm.vec[0] = v[0] << e;
+        v_norm[0] = v[0] << e;
         for i in 1..n {
-            v_norm.vec[i] = (((v[i] as DDigit) << e)
+            v_norm[i] = (((v[i] as DDigit) << e)
                 | (v[i - 1] as DDigit >> compl_e as DDigit))
                 as Digit;
         }
 
-        let vp: Digit = v_norm.vec[n - 1];
-        let vpp: Digit = v_norm.vec[n - 2];
+        // let vp: Digit = v_norm.vec[n - 1];
+        // let vpp: Digit = v_norm.vec[n - 2];
 
-        /* (2) Initialize j. Also (7) Loop on j */
-        for j in (0..(m - n + 1)).rev() {
-            /* (3) Calculate q_hat */
-            let tmp: DDigit = u_norm.vec[j + n] as DDigit * BASE
-                + u_norm.vec[j + n - 1] as DDigit;
-            let mut q_hat: DDigit = tmp / vp as DDigit;
-            let mut r_hat: DDigit = tmp % vp as DDigit;
+        // /* (2) Initialize j. Also (7) Loop on j */
+        // for j in (0..(m - n + 1)).rev() {
+        //     /* (3) Calculate q_hat */
+        //     let tmp: DDigit = u_norm.vec[j + n] as DDigit * BASE
+        //         + u_norm.vec[j + n - 1] as DDigit;
+        //     let mut q_hat: DDigit = tmp / vp as DDigit;
+        //     let mut r_hat: DDigit = tmp % vp as DDigit;
 
-            while q_hat == BASE
-                || q_hat * vpp as DDigit
-                    > BASE * r_hat + u_norm.vec[j + n - 2] as DDigit
-            {
-                q_hat -= 1;
-                r_hat += vp as DDigit;
-                if r_hat >= BASE {
-                    break;
-                }
-            }
+        //     while q_hat == BASE
+        //         || q_hat * vpp as DDigit
+        //             > BASE * r_hat + u_norm.vec[j + n - 2] as DDigit
+        //     {
+        //         q_hat -= 1;
+        //         r_hat += vp as DDigit;
+        //         if r_hat >= BASE {
+        //             break;
+        //         }
+        //     }
 
-            /* (4) Multiply and subtract */
-            let mut b: SDDigit = 0;
-            for i in 0..n {
-                let product: DDigit = q_hat * v_norm.vec[i] as DDigit;
-                let stmp: SDDigit = u_norm.vec[j + i] as SDDigit
-                    - (product as Digit) as SDDigit
-                    - b;
-                u_norm.vec[j + i] = stmp as Digit;
-                b = (product >> Digit::BITS) as SDDigit - (stmp >> Digit::BITS);
-            }
-            let neg = (u_norm.vec[j + n] as SDDigit) < b;
-            u_norm.vec[j + n] = (u_norm.vec[j + n] as SDDigit - b) as Digit;
+        //     /* (4) Multiply and subtract */
+        //     let mut b: SDDigit = 0;
+        //     for i in 0..n {
+        //         let product: DDigit = q_hat * v_norm.vec[i] as DDigit;
+        //         let stmp: SDDigit = u_norm.vec[j + i] as SDDigit
+        //             - (product as Digit) as SDDigit
+        //             - b;
+        //         u_norm.vec[j + i] = stmp as Digit;
+        //         b = (product >> Digit::BITS) as SDDigit - (stmp >> Digit::BITS);
+        //     }
+        //     let neg = (u_norm.vec[j + n] as SDDigit) < b;
+        //     u_norm.vec[j + n] = (u_norm.vec[j + n] as SDDigit - b) as Digit;
 
-            /* (5) Test remainder */
-            q.vec[j] = q_hat as Digit;
+        //     /* (5) Test remainder */
+        //     q.vec[j] = q_hat as Digit;
 
-            if neg {
-                /* (6) Add back */
-                // Decrease q_{j} by 1
-                q.vec[j] -= 1;
+        //     if neg {
+        //         /* (6) Add back */
+        //         // Decrease q_{j} by 1
+        //         q.vec[j] -= 1;
 
-                // Add (0v_{n-1}...v_{0})_{b} to (u_{j+n}...u_{j})_{b}
-                let mut c: Digit = 0;
-                for i in 0..n {
-                    let tmp: DDigit = (u_norm.vec[j + i] as DDigit
-                        + v_norm.vec[i] as DDigit)
-                        + c as DDigit;
-                    u_norm.vec[j + i] = tmp as Digit;
-                    c = (tmp >> Digit::BITS) as Digit;
-                }
+        //         // Add (0v_{n-1}...v_{0})_{b} to (u_{j+n}...u_{j})_{b}
+        //         let mut c: Digit = 0;
+        //         for i in 0..n {
+        //             let tmp: DDigit = (u_norm.vec[j + i] as DDigit
+        //                 + v_norm.vec[i] as DDigit)
+        //                 + c as DDigit;
+        //             u_norm.vec[j + i] = tmp as Digit;
+        //             c = (tmp >> Digit::BITS) as Digit;
+        //         }
 
-                // A carry will occur to the left of u_{j+n} and it should be
-                // ignored.
-                u_norm.vec[j + n] = (u_norm.vec[j + n]).wrapping_add(c);
-                assert_eq!(u_norm.vec[j + n], 0);
-            }
-        }
+        //         // A carry will occur to the left of u_{j+n} and it should be
+        //         // ignored.
+        //         u_norm.vec[j + n] = (u_norm.vec[j + n]).wrapping_add(c);
+        //         assert_eq!(u_norm.vec[j + n], 0);
+        //     }
+        // }
+
+        /* (2) - (7) */
+        // num_digits(u_norm) = n + (m - n + 1)
+        // ==> num_digits(quotient) = m - n + 2.
+        let mut scratch: Vec<Digit> =
+            vec![0; divrem_scratch_size(n, m - n + 1)];
+        q.vec.resize(m - n + 2, 0);
+        s_divrem(&mut q.vec, &mut u_norm, &v_norm, &mut scratch);
+
+        debug_assert_eq!(q.vec[m - n + 1], 0);
 
         /* (8) Unnormalize */
         // (u_{n-1}...u_{0})_{b} / 2^e
         let last_idx: usize = n - 1;
-        r.vec[last_idx] = u_norm.vec[last_idx] >> e;
+        r.vec[last_idx] = u_norm[last_idx] >> e;
         for i in (0..last_idx).rev() {
-            r.vec[i] = (((u_norm.vec[i + 1] as DDigit) << compl_e)
-                | (u_norm.vec[i] >> e) as DDigit)
-                as Digit;
+            r.vec[i] = (((u_norm[i + 1] as DDigit) << compl_e)
+                | (u_norm[i] >> e) as DDigit) as Digit;
         }
 
         q.trim();
@@ -346,12 +360,11 @@ impl Arbi {
         // TRUE: size_n >= size_d > 0
 
         // Ensure enough space in Q and R
-        let size_q = size_n - size_d + 1_usize;
-        q.vec.resize(size_q, 0);
         r.vec.resize(size_d, 0);
 
         // Unsigned integer division algorithms
         if size_d == 1 {
+            q.vec.resize(size_n, 0);
             // Knuth (Vol. 2, 4.3.1, p. 272) recommends using the algorithm used
             // in div_algo_single() when size_D is 1.
             Self::ddiv_algo_single(q, r, n, d);
@@ -360,7 +373,7 @@ impl Arbi {
             // Self::div_algo_binary(q, r, n, d);
         }
 
-        q.neg = d_is_neg ^ n_is_neg;
+        q.neg = q.size() > 0 && (d_is_neg ^ n_is_neg);
         r.neg = r.size() > 0 && n_is_neg;
     }
 
@@ -815,6 +828,16 @@ mod test_divrem {
 
         assert_eq!(quot, 4294967295_u64);
         assert_eq!(rem, 281474976841720_u64);
+    }
+
+    #[test]
+    fn test_zero_quotient_is_not_negative() {
+        let a = Arbi::from_digits(alloc::vec![1, 0, 0, 5], true);
+        let b = Arbi::from_digits(alloc::vec![2, 0, 0, 5], false);
+        let (quot, rem) = a.divrem(&b);
+        assert_eq!(quot, Arbi::zero());
+        assert!(!quot.is_negative());
+        assert_eq!(rem, a);
     }
 
     #[test]
