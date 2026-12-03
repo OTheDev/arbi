@@ -100,8 +100,10 @@ type DDigit = u128;
 #[cfg(not(target_pointer_width = "64"))]
 type DDigit = u64;
 
+#[allow(dead_code)]
 #[cfg(target_pointer_width = "64")]
 type SDDigit = i128;
+#[allow(dead_code)]
 #[cfg(not(target_pointer_width = "64"))]
 type SDDigit = i64;
 
