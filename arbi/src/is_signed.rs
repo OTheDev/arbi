@@ -48,36 +48,38 @@ mod tests {
     use super::*;
 
     #[test]
+    #[allow(clippy::assertions_on_constants)]
     fn test_is_signed_signed() {
-        assert_eq!(i8::is_signed(), true);
-        assert_eq!(i16::is_signed(), true);
-        assert_eq!(i32::is_signed(), true);
-        assert_eq!(i64::is_signed(), true);
-        assert_eq!(i128::is_signed(), true);
-        assert_eq!(isize::is_signed(), true);
+        assert!(i8::is_signed());
+        assert!(i16::is_signed());
+        assert!(i32::is_signed());
+        assert!(i64::is_signed());
+        assert!(i128::is_signed());
+        assert!(isize::is_signed());
 
-        assert_eq!(i8::IS_SIGNED, true);
-        assert_eq!(i16::IS_SIGNED, true);
-        assert_eq!(i32::IS_SIGNED, true);
-        assert_eq!(i64::IS_SIGNED, true);
-        assert_eq!(i128::IS_SIGNED, true);
-        assert_eq!(isize::IS_SIGNED, true);
+        assert!(i8::IS_SIGNED);
+        assert!(i16::IS_SIGNED);
+        assert!(i32::IS_SIGNED);
+        assert!(i64::IS_SIGNED);
+        assert!(i128::IS_SIGNED);
+        assert!(isize::IS_SIGNED);
     }
 
     #[test]
+    #[allow(clippy::assertions_on_constants)]
     fn test_is_signed_unsigned() {
-        assert_eq!(u8::is_signed(), false);
-        assert_eq!(u16::is_signed(), false);
-        assert_eq!(u32::is_signed(), false);
-        assert_eq!(u64::is_signed(), false);
-        assert_eq!(u128::is_signed(), false);
-        assert_eq!(usize::is_signed(), false);
+        assert!(!u8::is_signed());
+        assert!(!u16::is_signed());
+        assert!(!u32::is_signed());
+        assert!(!u64::is_signed());
+        assert!(!u128::is_signed());
+        assert!(!usize::is_signed());
 
-        assert_eq!(u8::IS_SIGNED, false);
-        assert_eq!(u16::IS_SIGNED, false);
-        assert_eq!(u32::IS_SIGNED, false);
-        assert_eq!(u64::IS_SIGNED, false);
-        assert_eq!(u128::IS_SIGNED, false);
-        assert_eq!(usize::IS_SIGNED, false);
+        assert!(!u8::IS_SIGNED);
+        assert!(!u16::IS_SIGNED);
+        assert!(!u32::IS_SIGNED);
+        assert!(!u64::IS_SIGNED);
+        assert!(!u128::IS_SIGNED);
+        assert!(!usize::IS_SIGNED);
     }
 }

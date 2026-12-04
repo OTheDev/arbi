@@ -240,6 +240,7 @@ mod tests {
     use crate::{DDigit, SDDigit, SDigit};
 
     #[test]
+    #[allow(clippy::op_ref)]
     fn compare_to_f64() {
         let zero = Arbi::zero();
 
@@ -267,8 +268,8 @@ mod tests {
         max_double_mut -= 2;
         assert!(&max_double_mut < MAX_DOUBLE);
         assert_eq!(Arbi::from(-MAX_DOUBLE), -MAX_DOUBLE);
-        assert!(Arbi::from(-&max_double) + 1 > -MAX_DOUBLE);
-        assert!(Arbi::from(-&max_double) - 1 < -MAX_DOUBLE);
+        assert!((-&max_double) + 1 > -MAX_DOUBLE);
+        assert!((-&max_double) - 1 < -MAX_DOUBLE);
 
         /* IEEE 754: NaN compared to another floating point number x (where x
          * can be finite, an infinite, or NaN) evaluates to false with >=, <=,

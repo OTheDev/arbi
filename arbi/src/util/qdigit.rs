@@ -43,7 +43,7 @@ impl UnsignedUtilities for U256 {
 
     fn umul_overflow(r: &mut Self, a: Self, b: Self) -> bool {
         *r = a.wrapping_mul(b);
-        return if a != Self::from(0u8) { true } else { false } && *r / a != b;
+        a != Self::from(0u8) && *r / a != b
     }
 
     fn bit_length(number: Self) -> u32 {

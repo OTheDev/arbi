@@ -110,11 +110,11 @@ mod tests {
         let (mut old_t, mut t) = (0, 1);
         while r != 0 {
             let quotient = old_r / r;
-            old_r = old_r - quotient * r;
+            old_r -= quotient * r;
             core::mem::swap(&mut old_r, &mut r);
-            old_s = old_s - quotient * s;
+            old_s -= quotient * s;
             core::mem::swap(&mut old_s, &mut s);
-            old_t = old_t - quotient * t;
+            old_t -= quotient * t;
             core::mem::swap(&mut old_t, &mut t);
         }
         if old_r < 0 {
@@ -174,6 +174,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::unnecessary_cast)] // needed when Digit is 32 bits
     fn smoke() {
         let (mut rng, _) = get_seedable_rng();
         let small = get_uniform_die(i8::MIN, i8::MAX);
@@ -183,7 +184,7 @@ mod tests {
         #[cfg(not(target_pointer_width = "64"))]
         let sqd = get_uniform_die(SQDigit::MIN, SQDigit::MAX);
 
-        let num_samples = 5000 as usize;
+        let num_samples = 5000_usize;
         let mut samples: Vec<(i128, i128)> =
             Vec::with_capacity(num_samples * 3);
 

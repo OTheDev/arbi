@@ -80,6 +80,7 @@ mod tests {
     use crate::{DDigit, Digit};
 
     #[test]
+    #[allow(clippy::unnecessary_cast)] // needed when Digit is 32 bits
     fn smoke() {
         let (mut rng, _) = get_seedable_rng();
         let die_d = get_uniform_die(Digit::MIN, Digit::MAX);
@@ -100,6 +101,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::unnecessary_cast)] // needed when Digit is 32 bits
     fn boundaries() {
         let zero = Arbi::zero();
         assert_eq!(zero.reverse_bits(), 0_u32.reverse_bits() as u128);

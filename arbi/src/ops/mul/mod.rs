@@ -16,7 +16,7 @@ Cutoff unit = `Digit`
 pub(crate) const MUL_KARATSUBA_CUTOFF: usize = 26;
 pub(crate) const MUL_TOOMCOOK3_CUTOFF: usize = 270;
 pub(crate) const MUL_SQUARE_KARATSUBA_CUTOFF: usize = 31;
-pub(crate) const MUL_SQUARE_TOOMCOOK3_CUTOFF: usize = 260;
+pub(crate) const MUL_SQUARE_TOOMCOOK3_CUTOFF: usize = 440;
 
 pub(crate) fn karatsuba_aligned_scratch_size(n: usize) -> usize {
     let k = (n + 1) / 2;

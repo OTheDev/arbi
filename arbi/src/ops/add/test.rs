@@ -275,7 +275,7 @@ mod test_sub_with_integral {
         let rhs = 1216627769_i64;
         assert_eq!(&a - rhs, -rhs);
         a = Arbi::from(-rhs);
-        assert_eq!(a - rhs, -2 * rhs as i64);
+        assert_eq!(a - rhs, -2 * rhs);
 
         let mut a = Arbi::zero();
         let rhs = 1216627769;

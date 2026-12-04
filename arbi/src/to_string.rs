@@ -626,13 +626,11 @@ pub(crate) mod tests {
             SDDigit::MAX.to_string_base(b)
         );
         assert_eq!(
-            Arbi::from(-(Digit::MAX as SDDigit))
-                .to_string_base(b.try_into().unwrap()),
+            Arbi::from(-(Digit::MAX as SDDigit)).to_string_base(b),
             (-(Digit::MAX as SDDigit)).to_string_base(b)
         );
         assert_eq!(
-            Arbi::from(Digit::MAX as DDigit + 1)
-                .to_string_base(b.try_into().unwrap()),
+            Arbi::from(Digit::MAX as DDigit + 1).to_string_base(b),
             (Digit::MAX as DDigit + 1).to_string_base(b)
         );
         #[cfg(not(target_pointer_width = "64"))]

@@ -113,6 +113,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::unnecessary_cast)] // needed when Digit is 32 bits
     fn smoke() {
         let (mut rng, _) = get_seedable_rng();
 

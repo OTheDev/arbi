@@ -56,8 +56,8 @@ pub(crate) fn random_arbi(z: usize) -> Arbi {
 
     let mut rng = get_rng();
     let die = get_uniform_die(Digit::MIN, Digit::MAX);
-    for i in 0..(num_digits - 1) {
-        result.vec[i] = die.sample(&mut rng);
+    for digit in result.vec.iter_mut().take(num_digits - 1) {
+        *digit = die.sample(&mut rng);
     }
 
     if remainder != 0 {

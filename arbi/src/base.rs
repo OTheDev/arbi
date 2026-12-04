@@ -69,6 +69,7 @@ impl std::error::Error for BaseError {}
 
 #[cfg(feature = "std")]
 #[cfg(test)]
+#[allow(clippy::items_after_test_module)]
 mod std_tests {
     use super::BaseError;
     use std::error::Error;
