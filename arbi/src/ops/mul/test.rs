@@ -803,6 +803,76 @@ mod algorithms {
     }
 
     #[test]
+    fn muldigit_unrolled_loops() {
+        use crate::ops::mul::impls::{
+            s_add_muldigit_aligned, s_mul_digit, s_sub_muldigit_aligned,
+        };
+        use crate::DDigit;
+
+        let (mut rng, _) = get_seedable_rng();
+        for n in 1..=35 {
+            for p in 0..NUM_PATTERNS {
+                let a = pattern(&mut rng, n, p);
+                let q = rng.gen_range(0..NUM_PATTERNS);
+                let r0 = pattern(&mut rng, n, q);
+                for b in [0, 1, Digit::MAX, rng.gen()] {
+                    // r = a * b
+                    let mut expected = vec![0; n];
+                    let mut k: Digit = 0;
+                    for i in 0..n {
+                        let t =
+                            (a[i] as DDigit) * (b as DDigit) + (k as DDigit);
+                        expected[i] = t as Digit;
+                        k = (t >> Digit::BITS) as Digit;
+                    }
+                    let mut r = arbitrary_digits(&mut rng, n);
+                    assert_eq!(s_mul_digit(&mut r, &a, b), k, "n = {}", n);
+                    assert_eq!(r, expected, "n = {}", n);
+
+                    // r += a * b
+                    let mut expected = r0.clone();
+                    let mut k: Digit = 0;
+                    for i in 0..n {
+                        let t = (r0[i] as DDigit)
+                            + (a[i] as DDigit) * (b as DDigit)
+                            + (k as DDigit);
+                        expected[i] = t as Digit;
+                        k = (t >> Digit::BITS) as Digit;
+                    }
+                    let mut r = r0.clone();
+                    assert_eq!(
+                        s_add_muldigit_aligned(&mut r, &a, b),
+                        k,
+                        "n = {}",
+                        n
+                    );
+                    assert_eq!(r, expected, "n = {}", n);
+
+                    // r -= a * b
+                    let mut expected = r0.clone();
+                    let mut k: Digit = 0;
+                    for i in 0..n {
+                        let t =
+                            (a[i] as DDigit) * (b as DDigit) + (k as DDigit);
+                        let lo = t as Digit;
+                        expected[i] = r0[i].wrapping_sub(lo);
+                        k = ((t >> Digit::BITS) as Digit)
+                            + Digit::from(r0[i] < lo);
+                    }
+                    let mut r = r0.clone();
+                    assert_eq!(
+                        s_sub_muldigit_aligned(&mut r, &a, b),
+                        k,
+                        "n = {}",
+                        n
+                    );
+                    assert_eq!(r, expected, "n = {}", n);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn karatsuba_every_small_size() {
         let (mut rng, _) = get_seedable_rng();
         for n in 3..=(3 * MUL_KARATSUBA_CUTOFF + 4) {

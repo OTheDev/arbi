@@ -31,10 +31,55 @@ pub(crate) fn s_add_muldigit_aligned(
     b: Digit,
 ) -> Digit {
     debug_assert_eq!(r.len(), a.len());
+
+    /* Original base implementation */
+    // let mut k: Digit = 0;
+    // for (rd, &ad) in r.iter_mut().zip(a) {
+    //     let t =
+    //         (*rd as DDigit) + (ad as DDigit) * (b as DDigit) + (k as DDigit);
+    //     k = (t >> Digit::BITS) as Digit; // floor(t / 2^{Digit::BITS})
+    //     *rd = t as Digit; // t mod 2^{Digit::BITS}
+    // }
+    // k
+
+    let b = b as DDigit;
     let mut k: Digit = 0;
-    for (rd, &ad) in r.iter_mut().zip(a) {
-        let t =
-            (*rd as DDigit) + (ad as DDigit) * (b as DDigit) + (k as DDigit);
+    // Loop unrolled (8 digits per iteration)
+    let mut r_chunks = r.chunks_exact_mut(8);
+    let mut a_chunks = a.chunks_exact(8);
+    for (rd, ad) in (&mut r_chunks).zip(&mut a_chunks) {
+        let t = (rd[0] as DDigit) + (ad[0] as DDigit) * b + (k as DDigit);
+        k = (t >> Digit::BITS) as Digit;
+        rd[0] = t as Digit;
+        let t = (rd[1] as DDigit) + (ad[1] as DDigit) * b + (k as DDigit);
+        k = (t >> Digit::BITS) as Digit;
+        rd[1] = t as Digit;
+        let t = (rd[2] as DDigit) + (ad[2] as DDigit) * b + (k as DDigit);
+        k = (t >> Digit::BITS) as Digit;
+        rd[2] = t as Digit;
+        let t = (rd[3] as DDigit) + (ad[3] as DDigit) * b + (k as DDigit);
+        k = (t >> Digit::BITS) as Digit;
+        rd[3] = t as Digit;
+        let t = (rd[4] as DDigit) + (ad[4] as DDigit) * b + (k as DDigit);
+        k = (t >> Digit::BITS) as Digit;
+        rd[4] = t as Digit;
+        let t = (rd[5] as DDigit) + (ad[5] as DDigit) * b + (k as DDigit);
+        k = (t >> Digit::BITS) as Digit;
+        rd[5] = t as Digit;
+        let t = (rd[6] as DDigit) + (ad[6] as DDigit) * b + (k as DDigit);
+        k = (t >> Digit::BITS) as Digit;
+        rd[6] = t as Digit;
+        let t = (rd[7] as DDigit) + (ad[7] as DDigit) * b + (k as DDigit);
+        k = (t >> Digit::BITS) as Digit;
+        rd[7] = t as Digit;
+    }
+    // Remaining n mod 8 digits
+    for (rd, &ad) in r_chunks
+        .into_remainder()
+        .iter_mut()
+        .zip(a_chunks.remainder())
+    {
+        let t = (*rd as DDigit) + (ad as DDigit) * b + (k as DDigit);
         k = (t >> Digit::BITS) as Digit; // floor(t / 2^{Digit::BITS})
         *rd = t as Digit; // t mod 2^{Digit::BITS}
     }
@@ -74,9 +119,54 @@ pub(crate) fn s_imul_digit_add_digit(
 #[inline]
 pub(crate) fn s_mul_digit(r: &mut [Digit], a: &[Digit], b: Digit) -> Digit {
     debug_assert_eq!(r.len(), a.len());
+
+    /* Original base implementation */
+    // let mut k: Digit = 0;
+    // for (rd, &ad) in r.iter_mut().zip(a) {
+    //     let t = (ad as DDigit) * (b as DDigit) + (k as DDigit);
+    //     k = (t >> Digit::BITS) as Digit;
+    //     *rd = t as Digit;
+    // }
+    // k
+
+    let b = b as DDigit;
     let mut k: Digit = 0;
-    for (rd, &ad) in r.iter_mut().zip(a) {
-        let t = (ad as DDigit) * (b as DDigit) + (k as DDigit);
+    // Loop unrolled (8 digits per iteration)
+    let mut r_chunks = r.chunks_exact_mut(8);
+    let mut a_chunks = a.chunks_exact(8);
+    for (rd, ad) in (&mut r_chunks).zip(&mut a_chunks) {
+        let t = (ad[0] as DDigit) * b + (k as DDigit);
+        k = (t >> Digit::BITS) as Digit;
+        rd[0] = t as Digit;
+        let t = (ad[1] as DDigit) * b + (k as DDigit);
+        k = (t >> Digit::BITS) as Digit;
+        rd[1] = t as Digit;
+        let t = (ad[2] as DDigit) * b + (k as DDigit);
+        k = (t >> Digit::BITS) as Digit;
+        rd[2] = t as Digit;
+        let t = (ad[3] as DDigit) * b + (k as DDigit);
+        k = (t >> Digit::BITS) as Digit;
+        rd[3] = t as Digit;
+        let t = (ad[4] as DDigit) * b + (k as DDigit);
+        k = (t >> Digit::BITS) as Digit;
+        rd[4] = t as Digit;
+        let t = (ad[5] as DDigit) * b + (k as DDigit);
+        k = (t >> Digit::BITS) as Digit;
+        rd[5] = t as Digit;
+        let t = (ad[6] as DDigit) * b + (k as DDigit);
+        k = (t >> Digit::BITS) as Digit;
+        rd[6] = t as Digit;
+        let t = (ad[7] as DDigit) * b + (k as DDigit);
+        k = (t >> Digit::BITS) as Digit;
+        rd[7] = t as Digit;
+    }
+    // Remaining n mod 8 digits
+    for (rd, &ad) in r_chunks
+        .into_remainder()
+        .iter_mut()
+        .zip(a_chunks.remainder())
+    {
+        let t = (ad as DDigit) * b + (k as DDigit);
         k = (t >> Digit::BITS) as Digit;
         *rd = t as Digit;
     }
@@ -91,9 +181,81 @@ pub(crate) fn s_sub_muldigit_aligned(
     b: Digit,
 ) -> Digit {
     debug_assert_eq!(r.len(), a.len());
+
+    /* Original base implementation */
+    // let mut k: Digit = 0;
+    // for (rd, &ad) in r.iter_mut().zip(a) {
+    //     let tmp = (ad as DDigit) * (b as DDigit) + (k as DDigit);
+    //     let hi = (tmp >> Digit::BITS) as Digit;
+    //     let lo = tmp as Digit;
+    //     let or = *rd;
+    //     *rd = rd.wrapping_sub(lo);
+    //     k = hi + (or < lo) as Digit;
+    // }
+    // k
+
+    let b = b as DDigit;
     let mut k: Digit = 0;
-    for (rd, &ad) in r.iter_mut().zip(a) {
-        let tmp = (ad as DDigit) * (b as DDigit) + (k as DDigit);
+    // Loop unrolled (8 digits per iteration)
+    let mut r_chunks = r.chunks_exact_mut(8);
+    let mut a_chunks = a.chunks_exact(8);
+    for (rd, ad) in (&mut r_chunks).zip(&mut a_chunks) {
+        let tmp = (ad[0] as DDigit) * b + (k as DDigit);
+        let hi = (tmp >> Digit::BITS) as Digit;
+        let lo = tmp as Digit;
+        let or = rd[0];
+        rd[0] = or.wrapping_sub(lo);
+        k = hi + (or < lo) as Digit;
+        let tmp = (ad[1] as DDigit) * b + (k as DDigit);
+        let hi = (tmp >> Digit::BITS) as Digit;
+        let lo = tmp as Digit;
+        let or = rd[1];
+        rd[1] = or.wrapping_sub(lo);
+        k = hi + (or < lo) as Digit;
+        let tmp = (ad[2] as DDigit) * b + (k as DDigit);
+        let hi = (tmp >> Digit::BITS) as Digit;
+        let lo = tmp as Digit;
+        let or = rd[2];
+        rd[2] = or.wrapping_sub(lo);
+        k = hi + (or < lo) as Digit;
+        let tmp = (ad[3] as DDigit) * b + (k as DDigit);
+        let hi = (tmp >> Digit::BITS) as Digit;
+        let lo = tmp as Digit;
+        let or = rd[3];
+        rd[3] = or.wrapping_sub(lo);
+        k = hi + (or < lo) as Digit;
+        let tmp = (ad[4] as DDigit) * b + (k as DDigit);
+        let hi = (tmp >> Digit::BITS) as Digit;
+        let lo = tmp as Digit;
+        let or = rd[4];
+        rd[4] = or.wrapping_sub(lo);
+        k = hi + (or < lo) as Digit;
+        let tmp = (ad[5] as DDigit) * b + (k as DDigit);
+        let hi = (tmp >> Digit::BITS) as Digit;
+        let lo = tmp as Digit;
+        let or = rd[5];
+        rd[5] = or.wrapping_sub(lo);
+        k = hi + (or < lo) as Digit;
+        let tmp = (ad[6] as DDigit) * b + (k as DDigit);
+        let hi = (tmp >> Digit::BITS) as Digit;
+        let lo = tmp as Digit;
+        let or = rd[6];
+        rd[6] = or.wrapping_sub(lo);
+        k = hi + (or < lo) as Digit;
+        let tmp = (ad[7] as DDigit) * b + (k as DDigit);
+        let hi = (tmp >> Digit::BITS) as Digit;
+        let lo = tmp as Digit;
+        let or = rd[7];
+        rd[7] = or.wrapping_sub(lo);
+        k = hi + (or < lo) as Digit;
+    }
+    // Remaining n mod 8 digits
+    for (rd, &ad) in r_chunks
+        .into_remainder()
+        .iter_mut()
+        .zip(a_chunks.remainder())
+    {
+        let tmp = (ad as DDigit) * b + (k as DDigit);
         let hi = (tmp >> Digit::BITS) as Digit;
         let lo = tmp as Digit;
         let or = *rd;
