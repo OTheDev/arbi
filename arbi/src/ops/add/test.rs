@@ -462,6 +462,7 @@ mod slices {
             s_add_aligned, s_iadd_aligned, s_isub_aligned,
             s_isub_aligned_from_other, s_sub_aligned,
         };
+        use crate::DDigit;
 
         let (mut rng, _) = get_seedable_rng();
         for n in 1..=35 {
@@ -476,20 +477,22 @@ mod slices {
                 let (mut carry, mut borrow, mut rborrow) =
                     (false, false, false);
                 for i in 0..n {
-                    let (t, c1) = a[i].overflowing_add(b[i]);
-                    let (t, c2) = t.overflowing_add(carry as Digit);
-                    sum[i] = t;
-                    carry = c1 || c2;
+                    let t =
+                        (a[i] as DDigit) + (b[i] as DDigit) + (carry as DDigit);
+                    sum[i] = t as Digit;
+                    carry = (t >> Digit::BITS) != 0;
 
-                    let (t, c1) = a[i].overflowing_sub(b[i]);
-                    let (t, c2) = t.overflowing_sub(borrow as Digit);
-                    diff[i] = t;
-                    borrow = c1 || c2;
+                    let t = (a[i] as DDigit)
+                        .wrapping_sub(b[i] as DDigit)
+                        .wrapping_sub(borrow as DDigit);
+                    diff[i] = t as Digit;
+                    borrow = (t >> Digit::BITS) != 0;
 
-                    let (t, c1) = b[i].overflowing_sub(a[i]);
-                    let (t, c2) = t.overflowing_sub(rborrow as Digit);
-                    rdiff[i] = t;
-                    rborrow = c1 || c2;
+                    let t = (b[i] as DDigit)
+                        .wrapping_sub(a[i] as DDigit)
+                        .wrapping_sub(rborrow as DDigit);
+                    rdiff[i] = t as Digit;
+                    rborrow = (t >> Digit::BITS) != 0;
                 }
 
                 let mut r = a.clone();
