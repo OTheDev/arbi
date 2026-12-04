@@ -441,6 +441,32 @@ pub(crate) fn s_mul_toomcook3_aligned(
     /* (5) w4 = a2 * b2 */
     s_mul_aligned(&mut r[4 * k..4 * k + 2 * nr], a2, b2, scratch);
 
+    s_toomcook3_interpolate(
+        r, n, k, eval_buf, w1_buf, w2_buf, w3_buf, w3_is_neg, scratch,
+    );
+}
+
+/// Interpolation + recomposition steps in ToomCook3, used by both
+/// s_mul_toomcook3_aligned(), s_square_toomcook3().
+///
+/// In: w0 = r[..2*k], w4 = r[4*k..4*k+2*nr], w1 = w1_buf, w2 = w2_buf,
+/// |w3| = w3_buf, w3 < 0 <==> w3_is_neg. num_digits(eval_buf) = 2 * (k + 3)
+/// num_digits(scratch) >= 2 * (k + 3).
+/// Out: r[0:2*n].
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn s_toomcook3_interpolate(
+    r: &mut [Digit],
+    n: usize,
+    k: usize,
+    eval_buf: &mut [Digit],
+    w1_buf: &mut [Digit],
+    w2_buf: &mut [Digit],
+    w3_buf: &mut [Digit],
+    w3_is_neg: bool,
+    scratch: &mut [Digit],
+) {
+    let nr = n - 2 * k;
+
     // Zeroed for recomposition
     r[2 * k..4 * k].fill(0);
 
@@ -479,16 +505,14 @@ pub(crate) fn s_mul_toomcook3_aligned(
     /* w1 = (w1 - w0) */
     s_sub(&mut w1p_buf[..2 * (k + 2)], w1_buf, w0_buf);
 
-    /* w2 = (w2 - w1)/2 */
+    /* w2 = (w2 - w1) >> 1 - w4 << 1 */
     s_isub(w2_buf, w1p_buf);
     s_ishr(w2_buf, 1);
+    s_sub_muldigit(w2_buf, w4_buf, 2);
 
     /* w1 = (w1 - w3 - w4) */
     s_isub(w1p_buf, w3p_buf);
     s_isub(w1p_buf, w4_buf);
-
-    /* w2 = (w2 - 2 * w4) */
-    s_sub_muldigit(w2_buf, w4_buf, 2);
 
     /* w3 = (w3 - w2) */
     s_isub(w3p_buf, w2_buf);

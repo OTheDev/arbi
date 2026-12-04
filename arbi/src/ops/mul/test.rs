@@ -599,10 +599,13 @@ mod algorithms {
         s_mul_general, s_mul_gradeschool, s_mul_karatsuba_aligned,
         s_mul_toomcook3_aligned,
     };
-    use crate::ops::mul::square::s_square;
+    use crate::ops::mul::square::{
+        s_square, s_square_karatsuba, s_square_quadratic, s_square_toomcook3,
+    };
     use crate::ops::mul::{
         aligned_scratch_size, karatsuba_aligned_scratch_size, scratch_size,
-        square_scratch_size, toomcook3_aligned_scratch_size,
+        square_karatsuba_scratch_size, square_scratch_size,
+        square_toomcook3_scratch_size, toomcook3_aligned_scratch_size,
         MUL_KARATSUBA_CUTOFF, MUL_SQUARE_KARATSUBA_CUTOFF,
         MUL_SQUARE_TOOMCOOK3_CUTOFF, MUL_TOOMCOOK3_CUTOFF,
     };
@@ -709,6 +712,24 @@ mod algorithms {
         assert_eq!(r, gradeschool(a, a), "square: n = {}", n);
     }
 
+    fn assert_square_karatsuba(rng: &mut impl Rng, a: &[Digit]) {
+        let n = a.len();
+        let mut r = arbitrary_digits(rng, 2 * n);
+        let mut scratch =
+            arbitrary_digits(rng, square_karatsuba_scratch_size(n));
+        s_square_karatsuba(&mut r, a, &mut scratch);
+        assert_eq!(r, gradeschool(a, a), "square karatsuba: n = {}", n);
+    }
+
+    fn assert_square_toomcook3(rng: &mut impl Rng, a: &[Digit]) {
+        let n = a.len();
+        let mut r = arbitrary_digits(rng, 2 * n);
+        let mut scratch =
+            arbitrary_digits(rng, square_toomcook3_scratch_size(n));
+        s_square_toomcook3(&mut r, a, &mut scratch);
+        assert_eq!(r, gradeschool(a, a), "square toomcook3: n = {}", n);
+    }
+
     #[test]
     fn scratch_sizes_are_nondecreasing() {
         for n in 1..(20 * MUL_TOOMCOOK3_CUTOFF) {
@@ -717,6 +738,67 @@ mod algorithms {
                 "n = {}",
                 n
             );
+        }
+        for n in 1..(20 * MUL_SQUARE_TOOMCOOK3_CUTOFF) {
+            assert!(
+                square_scratch_size(n) <= square_scratch_size(n + 1),
+                "n = {}",
+                n
+            );
+        }
+    }
+
+    fn assert_square_routines(rng: &mut impl Rng, n: usize) {
+        for p in 0..NUM_PATTERNS {
+            let a = pattern(rng, n, p);
+            let expected = gradeschool(&a, &a);
+            let mut r = arbitrary_digits(rng, 2 * n);
+            s_square_quadratic(&mut r, &a);
+            assert_eq!(r, expected, "square quadratic: n = {}", n);
+            if n >= 2 {
+                assert_square_karatsuba(rng, &a);
+            }
+            if n >= 32 {
+                assert_square_toomcook3(rng, &a);
+            }
+        }
+    }
+
+    #[test]
+    fn square_routines_agree() {
+        let (mut rng, _) = get_seedable_rng();
+        for n in 1..=(2 * MUL_SQUARE_KARATSUBA_CUTOFF + 2) {
+            assert_square_routines(&mut rng, n);
+        }
+    }
+
+    #[test]
+    fn square_karatsuba_recursion_levels() {
+        let (mut rng, _) = get_seedable_rng();
+        let c = MUL_SQUARE_KARATSUBA_CUTOFF;
+        for level in 1..=4 {
+            let n = c << level;
+            for n in [n - 1, n, n + 1] {
+                for p in 0..NUM_PATTERNS {
+                    let a = pattern(&mut rng, n, p);
+                    assert_square_karatsuba(&mut rng, &a);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn square_toomcook3_recursion_levels() {
+        let (mut rng, _) = get_seedable_rng();
+        let c = MUL_SQUARE_TOOMCOOK3_CUTOFF;
+        for level in 1..=2 {
+            let n = c * 3usize.pow(level);
+            for n in [n - 1, n, n + 1, n + 2] {
+                for p in 0..NUM_PATTERNS {
+                    let a = pattern(&mut rng, n, p);
+                    assert_square_toomcook3(&mut rng, &a);
+                }
+            }
         }
     }
 
