@@ -253,14 +253,17 @@ pub(crate) fn s_square_quadratic(w: &mut [Digit], a: &[Digit]) {
     let mut k: Digit = 0;
     for j in 0..n {
         let tmp = (a[j] as DDigit) * (a[j] as DDigit);
+
         let (lo, k1) = w[2 * j].overflowing_add(tmp as Digit);
         let (lo, k2) = lo.overflowing_add(k);
         let (hi, k3) =
             w[2 * j + 1].overflowing_add((tmp >> Digit::BITS) as Digit);
         let (hi, k4) = hi.overflowing_add((k1 | k2) as Digit);
-        k = (k3 | k4) as Digit;
+
         w[2 * j] = lo;
         w[2 * j + 1] = hi;
+
+        k = (k3 | k4) as Digit;
     }
     debug_assert!(k == 0);
 }
