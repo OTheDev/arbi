@@ -455,4 +455,68 @@ mod slices {
             }
         }
     }
+
+    #[test]
+    fn aligned_unrolled_loops() {
+        use crate::ops::add::impls::{
+            s_add_aligned, s_iadd_aligned, s_isub_aligned,
+            s_isub_aligned_from_other, s_sub_aligned,
+        };
+
+        let (mut rng, _) = get_seedable_rng();
+        for n in 1..=35 {
+            for which in 0..9 {
+                let a = digits(&mut rng, n, which / 3);
+                let b = digits(&mut rng, n, which);
+
+                // a + b, a - b, b - a
+                let mut sum = vec![0; n];
+                let mut diff = vec![0; n];
+                let mut rdiff = vec![0; n];
+                let (mut carry, mut borrow, mut rborrow) =
+                    (false, false, false);
+                for i in 0..n {
+                    let (t, c1) = a[i].overflowing_add(b[i]);
+                    let (t, c2) = t.overflowing_add(carry as Digit);
+                    sum[i] = t;
+                    carry = c1 || c2;
+
+                    let (t, c1) = a[i].overflowing_sub(b[i]);
+                    let (t, c2) = t.overflowing_sub(borrow as Digit);
+                    diff[i] = t;
+                    borrow = c1 || c2;
+
+                    let (t, c1) = b[i].overflowing_sub(a[i]);
+                    let (t, c2) = t.overflowing_sub(rborrow as Digit);
+                    rdiff[i] = t;
+                    rborrow = c1 || c2;
+                }
+
+                let mut r = a.clone();
+                assert_eq!(s_iadd_aligned(&mut r, &b), carry, "n = {}", n);
+                assert_eq!(r, sum, "n = {}", n);
+
+                let mut r: Vec<Digit> = (0..n).map(|_| rng.gen()).collect();
+                assert_eq!(s_add_aligned(&mut r, &a, &b), carry, "n = {}", n);
+                assert_eq!(r, sum, "n = {}", n);
+
+                let mut r = a.clone();
+                assert_eq!(s_isub_aligned(&mut r, &b), borrow, "n = {}", n);
+                assert_eq!(r, diff, "n = {}", n);
+
+                let mut r: Vec<Digit> = (0..n).map(|_| rng.gen()).collect();
+                assert_eq!(s_sub_aligned(&mut r, &a, &b), borrow, "n = {}", n);
+                assert_eq!(r, diff, "n = {}", n);
+
+                let mut r = a.clone();
+                assert_eq!(
+                    s_isub_aligned_from_other(&mut r, &b),
+                    rborrow,
+                    "n = {}",
+                    n
+                );
+                assert_eq!(r, rdiff, "n = {}", n);
+            }
+        }
+    }
 }

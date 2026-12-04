@@ -50,9 +50,45 @@ pub(crate) fn s_iadd_digit(a: &mut [Digit], b: Digit) -> bool {
 /// a[0:n] += b[0:n], n the length of both slices, true if overflow
 pub(crate) fn s_iadd_aligned(a: &mut [Digit], b: &[Digit]) -> bool {
     debug_assert_eq!(a.len(), b.len());
+
+    /* Original */
+    // let mut carry = false;
+    // let mut tmp: Digit = 0;
+    // for (a_digit, b_digit) in a.iter_mut().zip(b.iter()) {
+    //     uaddc(&mut tmp, *a_digit, *b_digit, &mut carry);
+    //     *a_digit = tmp;
+    // }
+    // carry
+
     let mut carry = false;
     let mut tmp: Digit = 0;
-    for (a_digit, b_digit) in a.iter_mut().zip(b.iter()) {
+    // Loop unrolled (8 digits per iteration)
+    let mut a_chunks = a.chunks_exact_mut(8);
+    let mut b_chunks = b.chunks_exact(8);
+    for (ad, bd) in (&mut a_chunks).zip(&mut b_chunks) {
+        uaddc(&mut tmp, ad[0], bd[0], &mut carry);
+        ad[0] = tmp;
+        uaddc(&mut tmp, ad[1], bd[1], &mut carry);
+        ad[1] = tmp;
+        uaddc(&mut tmp, ad[2], bd[2], &mut carry);
+        ad[2] = tmp;
+        uaddc(&mut tmp, ad[3], bd[3], &mut carry);
+        ad[3] = tmp;
+        uaddc(&mut tmp, ad[4], bd[4], &mut carry);
+        ad[4] = tmp;
+        uaddc(&mut tmp, ad[5], bd[5], &mut carry);
+        ad[5] = tmp;
+        uaddc(&mut tmp, ad[6], bd[6], &mut carry);
+        ad[6] = tmp;
+        uaddc(&mut tmp, ad[7], bd[7], &mut carry);
+        ad[7] = tmp;
+    }
+    // Remaining n mod 8 digits
+    for (a_digit, b_digit) in a_chunks
+        .into_remainder()
+        .iter_mut()
+        .zip(b_chunks.remainder())
+    {
         uaddc(&mut tmp, *a_digit, *b_digit, &mut carry);
         *a_digit = tmp;
     }
@@ -90,9 +126,38 @@ pub(crate) fn s_add_digit(r: &mut [Digit], a: &[Digit], b: Digit) -> bool {
 pub(crate) fn s_add_aligned(r: &mut [Digit], a: &[Digit], b: &[Digit]) -> bool {
     debug_assert_eq!(r.len(), a.len());
     debug_assert_eq!(r.len(), b.len());
+
+    /* Original */
+    // let mut carry = false;
+    // for ((r_digit, a_digit), b_digit) in
+    //     r.iter_mut().zip(a.iter()).zip(b.iter())
+    // {
+    //     uaddc(r_digit, *a_digit, *b_digit, &mut carry);
+    // }
+    // carry
+
     let mut carry = false;
-    for ((r_digit, a_digit), b_digit) in
-        r.iter_mut().zip(a.iter()).zip(b.iter())
+    // Loop unrolled (8 digits per iteration)
+    let mut r_chunks = r.chunks_exact_mut(8);
+    let mut a_chunks = a.chunks_exact(8);
+    let mut b_chunks = b.chunks_exact(8);
+    for ((rd, ad), bd) in (&mut r_chunks).zip(&mut a_chunks).zip(&mut b_chunks)
+    {
+        uaddc(&mut rd[0], ad[0], bd[0], &mut carry);
+        uaddc(&mut rd[1], ad[1], bd[1], &mut carry);
+        uaddc(&mut rd[2], ad[2], bd[2], &mut carry);
+        uaddc(&mut rd[3], ad[3], bd[3], &mut carry);
+        uaddc(&mut rd[4], ad[4], bd[4], &mut carry);
+        uaddc(&mut rd[5], ad[5], bd[5], &mut carry);
+        uaddc(&mut rd[6], ad[6], bd[6], &mut carry);
+        uaddc(&mut rd[7], ad[7], bd[7], &mut carry);
+    }
+    // Remaining n mod 8 digits
+    for ((r_digit, a_digit), b_digit) in r_chunks
+        .into_remainder()
+        .iter_mut()
+        .zip(a_chunks.remainder())
+        .zip(b_chunks.remainder())
     {
         uaddc(r_digit, *a_digit, *b_digit, &mut carry);
     }
@@ -169,9 +234,45 @@ pub(crate) fn s_isub_digit(a: &mut [Digit], b: Digit) -> bool {
 /// a[0:n] -= b[0:n], n the length of both slices, true if borrow
 pub(crate) fn s_isub_aligned(a: &mut [Digit], b: &[Digit]) -> bool {
     debug_assert_eq!(a.len(), b.len());
+
+    /* Original */
+    // let mut borrow = false;
+    // let mut tmp: Digit = 0;
+    // for (a_digit, b_digit) in a.iter_mut().zip(b.iter()) {
+    //     usubb(&mut tmp, *a_digit, *b_digit, &mut borrow);
+    //     *a_digit = tmp;
+    // }
+    // borrow
+
     let mut borrow = false;
     let mut tmp: Digit = 0;
-    for (a_digit, b_digit) in a.iter_mut().zip(b.iter()) {
+    // Loop unrolled (8 digits per iteration)
+    let mut a_chunks = a.chunks_exact_mut(8);
+    let mut b_chunks = b.chunks_exact(8);
+    for (ad, bd) in (&mut a_chunks).zip(&mut b_chunks) {
+        usubb(&mut tmp, ad[0], bd[0], &mut borrow);
+        ad[0] = tmp;
+        usubb(&mut tmp, ad[1], bd[1], &mut borrow);
+        ad[1] = tmp;
+        usubb(&mut tmp, ad[2], bd[2], &mut borrow);
+        ad[2] = tmp;
+        usubb(&mut tmp, ad[3], bd[3], &mut borrow);
+        ad[3] = tmp;
+        usubb(&mut tmp, ad[4], bd[4], &mut borrow);
+        ad[4] = tmp;
+        usubb(&mut tmp, ad[5], bd[5], &mut borrow);
+        ad[5] = tmp;
+        usubb(&mut tmp, ad[6], bd[6], &mut borrow);
+        ad[6] = tmp;
+        usubb(&mut tmp, ad[7], bd[7], &mut borrow);
+        ad[7] = tmp;
+    }
+    // Remaining n mod 8 digits
+    for (a_digit, b_digit) in a_chunks
+        .into_remainder()
+        .iter_mut()
+        .zip(b_chunks.remainder())
+    {
         usubb(&mut tmp, *a_digit, *b_digit, &mut borrow);
         *a_digit = tmp;
     }
@@ -181,9 +282,45 @@ pub(crate) fn s_isub_aligned(a: &mut [Digit], b: &[Digit]) -> bool {
 /// a[0:n] = b[0:n] - a[0:n], n the length of both slices, true if borrow
 pub(crate) fn s_isub_aligned_from_other(a: &mut [Digit], b: &[Digit]) -> bool {
     debug_assert_eq!(a.len(), b.len());
+
+    /* Original */
+    // let mut borrow = false;
+    // let mut tmp: Digit = 0;
+    // for (a_digit, b_digit) in a.iter_mut().zip(b.iter()) {
+    //     usubb(&mut tmp, *b_digit, *a_digit, &mut borrow);
+    //     *a_digit = tmp;
+    // }
+    // borrow
+
     let mut borrow = false;
     let mut tmp: Digit = 0;
-    for (a_digit, b_digit) in a.iter_mut().zip(b.iter()) {
+    // Loop unrolled (8 digits per iteration)
+    let mut a_chunks = a.chunks_exact_mut(8);
+    let mut b_chunks = b.chunks_exact(8);
+    for (ad, bd) in (&mut a_chunks).zip(&mut b_chunks) {
+        usubb(&mut tmp, bd[0], ad[0], &mut borrow);
+        ad[0] = tmp;
+        usubb(&mut tmp, bd[1], ad[1], &mut borrow);
+        ad[1] = tmp;
+        usubb(&mut tmp, bd[2], ad[2], &mut borrow);
+        ad[2] = tmp;
+        usubb(&mut tmp, bd[3], ad[3], &mut borrow);
+        ad[3] = tmp;
+        usubb(&mut tmp, bd[4], ad[4], &mut borrow);
+        ad[4] = tmp;
+        usubb(&mut tmp, bd[5], ad[5], &mut borrow);
+        ad[5] = tmp;
+        usubb(&mut tmp, bd[6], ad[6], &mut borrow);
+        ad[6] = tmp;
+        usubb(&mut tmp, bd[7], ad[7], &mut borrow);
+        ad[7] = tmp;
+    }
+    // Remaining n mod 8 digits
+    for (a_digit, b_digit) in a_chunks
+        .into_remainder()
+        .iter_mut()
+        .zip(b_chunks.remainder())
+    {
         usubb(&mut tmp, *b_digit, *a_digit, &mut borrow);
         *a_digit = tmp;
     }
@@ -222,9 +359,38 @@ pub(crate) fn s_sub_digit(r: &mut [Digit], a: &[Digit], b: Digit) -> bool {
 pub(crate) fn s_sub_aligned(r: &mut [Digit], a: &[Digit], b: &[Digit]) -> bool {
     debug_assert_eq!(r.len(), a.len());
     debug_assert_eq!(r.len(), b.len());
+
+    /* Original */
+    // let mut borrow = false;
+    // for ((r_digit, a_digit), b_digit) in
+    //     r.iter_mut().zip(a.iter()).zip(b.iter())
+    // {
+    //     usubb(r_digit, *a_digit, *b_digit, &mut borrow);
+    // }
+    // borrow
+
     let mut borrow = false;
-    for ((r_digit, a_digit), b_digit) in
-        r.iter_mut().zip(a.iter()).zip(b.iter())
+    // Loop unrolled (8 digits per iteration)
+    let mut r_chunks = r.chunks_exact_mut(8);
+    let mut a_chunks = a.chunks_exact(8);
+    let mut b_chunks = b.chunks_exact(8);
+    for ((rd, ad), bd) in (&mut r_chunks).zip(&mut a_chunks).zip(&mut b_chunks)
+    {
+        usubb(&mut rd[0], ad[0], bd[0], &mut borrow);
+        usubb(&mut rd[1], ad[1], bd[1], &mut borrow);
+        usubb(&mut rd[2], ad[2], bd[2], &mut borrow);
+        usubb(&mut rd[3], ad[3], bd[3], &mut borrow);
+        usubb(&mut rd[4], ad[4], bd[4], &mut borrow);
+        usubb(&mut rd[5], ad[5], bd[5], &mut borrow);
+        usubb(&mut rd[6], ad[6], bd[6], &mut borrow);
+        usubb(&mut rd[7], ad[7], bd[7], &mut borrow);
+    }
+    // Remaining n mod 8 digits
+    for ((r_digit, a_digit), b_digit) in r_chunks
+        .into_remainder()
+        .iter_mut()
+        .zip(a_chunks.remainder())
+        .zip(b_chunks.remainder())
     {
         usubb(r_digit, *a_digit, *b_digit, &mut borrow);
     }
