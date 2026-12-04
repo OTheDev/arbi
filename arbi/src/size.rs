@@ -290,7 +290,7 @@ mod tests_size_bits {
         assert_eq!(Arbi::zero().size_bits(), 0);
         assert_eq!(
             Arbi::zero().size_bits(),
-            (u32::BITS - (0 as u32).leading_zeros()) as BitCount
+            (u32::BITS - 0_u32.leading_zeros()) as BitCount
         );
     }
 

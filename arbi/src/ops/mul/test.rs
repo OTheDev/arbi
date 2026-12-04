@@ -427,6 +427,7 @@ mod test_mul_with_integral {
     use crate::{SDDigit, SDigit};
 
     #[test]
+    #[allow(clippy::erasing_op)]
     fn test_mul_zero() {
         let mut a = Arbi::zero();
         assert_eq!(&a * 0, 0);

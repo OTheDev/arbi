@@ -56,8 +56,6 @@ impl Arbi {
 
 #[cfg(test)]
 mod tests {
-    use core::f32::NEG_INFINITY;
-
     use super::*;
     use crate::util::test::float::*;
     use crate::util::test::{get_seedable_rng, get_uniform_die, Distribution};
@@ -75,9 +73,8 @@ mod tests {
         for _ in 0..i16::MAX {
             let mut random_double: f64;
             let mut int_val: i64;
-            let uint_val: u64;
+
             // let qval: SQDigit;
-            let sval: SDDigit;
 
             random_double = die_0.sample(&mut rng);
             int_val = random_double as i64;
@@ -87,13 +84,13 @@ mod tests {
             int_val = random_double as i64;
             assert_eq!(Arbi::from(random_double).to_f64(), int_val as f64);
 
-            uint_val = die_2.sample(&mut rng);
+            let uint_val: u64 = die_2.sample(&mut rng);
             assert_eq!(Arbi::from(uint_val).to_f64(), uint_val as f64);
 
             // qval = die_3.sample(&mut rng);
             // assert_double_eq(Arbi::from(qval).to_f64(), qval as f64);
 
-            sval = die_4.sample(&mut rng);
+            let sval: SDDigit = die_4.sample(&mut rng);
             assert_double_eq(Arbi::from(sval).to_f64(), sval as f64);
         }
     }
@@ -151,7 +148,7 @@ mod tests {
         );
         test_db(&(&max_double * &max_double), MAX_DOUBLE * MAX_DOUBLE);
         test_db(&(&max_double * &max_double), INF);
-        test_db(&(&max_double * &(-&max_double)), NEG_INFINITY);
+        test_db(&(&max_double * &(-&max_double)), f32::NEG_INFINITY);
     }
 
     #[test]

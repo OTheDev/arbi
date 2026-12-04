@@ -283,6 +283,7 @@ mod tests_size_base_with_size_bits {
     }
 
     #[test]
+    #[allow(clippy::unnecessary_cast)] // needed when Digit is 32 bits
     fn test_random_integers() {
         let (mut rng, _) = get_seedable_rng();
         let d1 = get_uniform_die(0, Digit::MAX);
@@ -309,6 +310,7 @@ mod tests_size_base_with_size_bits {
     }
 
     #[test]
+    #[allow(clippy::unnecessary_cast)] // needed when Digit is 32 bits
     fn smoke_size_with_size_base() {
         let (mut rng, _) = get_seedable_rng();
         let d1 = get_uniform_die(0, Digit::MAX);

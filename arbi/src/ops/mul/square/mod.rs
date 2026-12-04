@@ -3,14 +3,15 @@ Copyright 2025-2026 Owain Davies
 SPDX-License-Identifier: Apache-2.0 OR MIT
 */
 
-use super::impls::s_toomcook3_interpolate;
+use super::impls::{
+    s_add_muldigit_aligned, s_mul_digit, s_toomcook3_interpolate,
+};
 use super::{MUL_SQUARE_KARATSUBA_CUTOFF, MUL_SQUARE_TOOMCOOK3_CUTOFF};
 use crate::comparisons::s_cmp;
 use crate::ops::add::impls::{
     s_iadd, s_isub, s_isub_aligned_from_other, s_sub,
 };
-use crate::ops::shl::impls::s_add_shl;
-use crate::uints::UnsignedUtilities;
+use crate::ops::shl::impls::{s_add_shl, s_ishl};
 use crate::{DDigit, Digit};
 
 pub(crate) fn s_square(w: &mut [Digit], a: &[Digit], scratch: &mut [Digit]) {
@@ -202,62 +203,64 @@ pub(crate) fn s_square_toomcook3(
     );
 }
 
-// Algorithm 14.16 from Handbook of Applied Cryptography (1996)
+/*
+Quadratic Squaring
+--------------------------------------------------------------------------------
+Consider gradeschool multiplication a * b. The product is equivalent to the sum
+of the elements of a square matrix where each element r_{ij} in the sum is
+weighted by a factor B^{i + j}.
+
+            j = 0   j = 1   j = 2   j = 3
+    i = 0   a0 b0   a0 b1   a0 b2   a0 b3
+    i = 1   a1 b0   a1 b1   a1 b2   a1 b3
+    i = 2   a2 b0   a2 b1   a2 b2   a2 b3
+    i = 3   a3 b0   a3 b1   a3 b2   a3 b3
+
+When a = b, the above matrix becomes symmetric. A more efficient algorithm
+can therefore be obtained by exploiting that symmetry.
+
+    (1) Add the weighted entries above (alternatively, below) the main diagonal.
+    (2) Multiply that sum by 2 (exploiting the symmetry).
+    (3) Add the weighted main diagonal entries.
+
+Originally used Algorithm 14.16 from Handbook of Applied Cryptography (1996),
+but implementing (1)-(3) in turn seems to be more efficient.
+*/
+/// w[0:2*n] = a[0:n]^2, n >= 1
 pub(crate) fn s_square_quadratic(w: &mut [Digit], a: &[Digit]) {
-    debug_assert!(w.len() >= 2 * a.len());
-    let t = a.len();
-    w.fill(0);
-    let mut c: DDigit;
-    for i in 0..t {
-        if Digit::BITS == 32 {
-            type QDigit = u128;
-            let uv: QDigit =
-                w[2 * i] as QDigit + a[i] as QDigit * a[i] as QDigit;
-            w[2 * i] = uv as Digit; // set w[2 * i] <- v
-            c = (uv >> Digit::BITS) as DDigit; // set c <- u
-            for j in (i + 1)..t {
-                let uv: QDigit = 2 * a[j] as QDigit * a[i] as QDigit
-                    + w[i + j] as QDigit
-                    + c as QDigit;
-                w[i + j] = uv as Digit; // set w[i + j] <- v
-                c = (uv >> Digit::BITS) as DDigit; // set c <- u
-            }
-        } else if Digit::BITS == 64 {
-            // This works for the 32-bit case as well.
-            let uv: DDigit =
-                w[2 * i] as DDigit + a[i] as DDigit * a[i] as DDigit;
-            w[2 * i] = uv as Digit; // set w[2 * i] <- v
-            c = uv >> Digit::BITS; // set c <- u
-            for j in (i + 1)..t {
-                // (hi, lo) represents a quadruple digit
-                let mut lo: DDigit = a[j] as DDigit * a[i] as DDigit;
-                // Multiply product by two
-                let mut hi = lo >> (DDigit::BITS - 1);
-                lo <<= 1;
-                // Now add w[i + j] and c to (hi, lo)
-                let mut lo_clone = lo;
-                let overflow = DDigit::uadd_overflow(
-                    &mut lo,
-                    lo_clone,
-                    w[i + j] as DDigit,
-                );
-                hi += DDigit::from(overflow);
-                lo_clone = lo;
-                let overflow = DDigit::uadd_overflow(&mut lo, lo_clone, c);
-                hi += DDigit::from(overflow);
-                // Collect
-                w[i + j] = lo as Digit; // set w[i + j] <- v
-                c = (hi << Digit::BITS) | (lo >> Digit::BITS); // set c <- u
-            }
-        } else {
-            unreachable!("Digit::BITS must be 32 or 64.");
-        }
-        let mut k = i + t;
-        while c > 0 {
-            c += w[k] as DDigit;
-            w[k] = c as Digit;
-            c >>= Digit::BITS;
-            k += 1;
-        }
+    let n = a.len();
+
+    debug_assert!(w.len() >= 2 * n);
+    debug_assert!(n >= 1);
+
+    /* (1) Add the weighted entries above the main diagonal */
+    // Just as in the general gradeschool algorithm as in Knuth Algorithm M,
+    // can avoid the zeroing step w[..n].fill(0) by unrolling the first
+    // iteration of this loop
+    w[n] = s_mul_digit(&mut w[1..n], &a[1..], a[0]);
+    for j in 1..n - 1 {
+        // s_add_muldigit_aligned(r, a, b) same as r[0:n] += a[0:n] * b
+        w[j + n] =
+            s_add_muldigit_aligned(&mut w[2 * j + 1..j + n], &a[j + 1..], a[j]);
     }
+    w[0] = 0;
+    w[2 * n - 1] = 0;
+
+    /* (2) Multiply that sum by 2 (exploiting the symmetry) */
+    s_ishl(&mut w[1..2 * n], 1);
+
+    /* (3) Add the weighted main diagonal entries */
+    let mut k: Digit = 0;
+    for j in 0..n {
+        let tmp = (a[j] as DDigit) * (a[j] as DDigit);
+        let (lo, k1) = w[2 * j].overflowing_add(tmp as Digit);
+        let (lo, k2) = lo.overflowing_add(k);
+        let (hi, k3) =
+            w[2 * j + 1].overflowing_add((tmp >> Digit::BITS) as Digit);
+        let (hi, k4) = hi.overflowing_add((k1 | k2) as Digit);
+        k = (k3 | k4) as Digit;
+        w[2 * j] = lo;
+        w[2 * j + 1] = hi;
+    }
+    debug_assert!(k == 0);
 }

@@ -260,6 +260,7 @@ mod test_compare_with_integral {
     }
 
     #[test]
+    #[allow(clippy::cmp_owned, clippy::assertions_on_constants)]
     fn test_cmp() {
         let (zero, positive, negative, tdigit, tdigit_n) = setup();
 
@@ -304,6 +305,7 @@ mod test_compare_with_integral {
     }
 
     #[test]
+    #[allow(clippy::cmp_owned)]
     fn test_cmp_reversed() {
         let (zero, positive, negative, tdigit, tdigit_n) = setup();
 

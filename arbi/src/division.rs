@@ -585,7 +585,7 @@ mod tests {
         assert_eq!(a, 1);
 
         let mut c = 49;
-        c %= c.clone();
+        c %= c;
         assert_eq!(c, 0);
     }
 }
