@@ -12,9 +12,18 @@ use core::cmp::Ordering;
 /* Low-Level Addition Routines */
 
 fn uaddc(r: &mut Digit, a: Digit, b: Digit, carry: &mut bool) {
-    let tmp = a.wrapping_add(*carry as Digit);
-    *r = b.wrapping_add(tmp);
-    *carry = *r < b || tmp < a;
+    /* Original */
+    // let tmp = a.wrapping_add(*carry as Digit);
+    // *r = b.wrapping_add(tmp);
+    // *carry = *r < b || tmp < a;
+
+    /* Idea from Rust core's carrying_add() to use overflowing_add() twice.
+     * Leads to noticeable speedup.
+     */
+    let (tmp, c1) = a.overflowing_add(b);
+    let (tmp, c2) = tmp.overflowing_add(*carry as Digit);
+    *r = tmp;
+    *carry = c1 | c2;
 }
 
 /// a[0:n] += 1, true if overflow
@@ -196,9 +205,18 @@ pub(crate) fn s_add_aligned_carry(
 /* Low-Level Subtraction Routines */
 
 fn usubb(r: &mut Digit, a: Digit, b: Digit, borrow: &mut bool) {
-    let tmp = a.wrapping_sub(b);
-    *r = tmp.wrapping_sub(*borrow as Digit);
-    *borrow = *r > tmp || tmp > a;
+    /* Original */
+    // let tmp = a.wrapping_sub(b);
+    // *r = tmp.wrapping_sub(*borrow as Digit);
+    // *borrow = *r > tmp || tmp > a;
+
+    /* Idea from Rust's core borrowing_sub() to use overflowing_sub() twice.
+     * Leads to noticeable speedup.
+     */
+    let (tmp, b1) = a.overflowing_sub(b);
+    let (tmp, b2) = tmp.overflowing_sub(*borrow as Digit);
+    *r = tmp;
+    *borrow = b1 | b2;
 }
 
 /// a[0:n] -= 1, true if borrow

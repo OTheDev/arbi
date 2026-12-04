@@ -12,7 +12,7 @@ use alloc::vec::Vec;
 ///
 /// Determined empirically via `tune_divide_and_conquer_cutoff` below. Revisit
 /// each time multiplication code becomes faster.
-const FROM_STR_DIVIDE_AND_CONQUER_CUTOFF: usize = 400;
+const FROM_STR_DIVIDE_AND_CONQUER_CUTOFF: usize = 72;
 
 impl Arbi {
     /// Assign the integer value the provided string represents to this `Arbi`
