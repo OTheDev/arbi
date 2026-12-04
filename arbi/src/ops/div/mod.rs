@@ -14,7 +14,7 @@ Cutoff unit = `Digit`
 */
 /// T from Brent and Zimmermann, Algorithm 1.8 RecursiveDivRem: "we may replace
 /// the condition m < 2 at step 1 by m < T for any integer T >= 2".
-pub(crate) const DIV_RECURSIVE_CUTOFF: usize = 24;
+pub(crate) const DIV_RECURSIVE_CUTOFF: usize = 16;
 /// s_divrem_basecase() requires >= 2 digits for the divisor.
 /// s_divrem_recursive() has recursive calls that divide by B1 where
 /// num_digits(B1) = n - k >= m - floor(m / 2).

@@ -13,7 +13,7 @@ mod test;
 /*
 Cutoff unit = `Digit`
 */
-pub(crate) const MUL_KARATSUBA_CUTOFF: usize = 32;
+pub(crate) const MUL_KARATSUBA_CUTOFF: usize = 28;
 pub(crate) const MUL_TOOMCOOK3_CUTOFF: usize = 210;
 pub(crate) const MUL_SQUARE_KARATSUBA_CUTOFF: usize = 40;
 pub(crate) const MUL_SQUARE_TOOMCOOK3_CUTOFF: usize = 260;
