@@ -1,5 +1,5 @@
-[![Test](https://github.com/OTheDev/arbi/actions/workflows/test.yml/badge.svg)](https://github.com/OTheDev/arbi/actions/workflows/test.yml)
-[![Static Analysis](https://github.com/OTheDev/arbi/actions/workflows/static.yml/badge.svg)](https://github.com/OTheDev/arbi/actions/workflows/static.yml)
+[![Test](https://github.com/OTheDev/arbi/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/OTheDev/arbi/actions/workflows/test.yml?query=branch%3Amain)
+[![Static Analysis](https://github.com/OTheDev/arbi/actions/workflows/static.yml/badge.svg?branch=main)](https://github.com/OTheDev/arbi/actions/workflows/static.yml?query=branch%3Amain)
 [![github](https://img.shields.io/badge/GitHub-OTheDev/arbi-4467C4?logo=github&labelColor=24292e)](https://github.com/OTheDev/arbi)
 [![docs.rs](https://img.shields.io/docsrs/arbi?color=4467C4&labelColor=24292e&label=Docs)](https://docs.rs/arbi/latest/arbi/)
 ![Crates.io License](https://img.shields.io/crates/l/arbi?color=4467C4&labelColor=24292e&label=License)
