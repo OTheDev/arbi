@@ -10,8 +10,11 @@ use crate::ops::add::impls::{
     s_sub,
 };
 use crate::ops::div::impls::s_idivrem_digit;
+use crate::ops::mul::fft::s_mul_fft;
 use crate::ops::mul::{scratch_size, square_scratch_size};
-use crate::ops::mul::{MUL_KARATSUBA_CUTOFF, MUL_TOOMCOOK3_CUTOFF};
+use crate::ops::mul::{
+    MUL_FFT_CUTOFF, MUL_KARATSUBA_CUTOFF, MUL_TOOMCOOK3_CUTOFF,
+};
 use crate::ops::shl::impls::s_add_shl;
 use crate::ops::shr::impls::s_ishr;
 use crate::util::ArbiLikeView;
@@ -702,8 +705,10 @@ pub(crate) fn s_mul_aligned(
         s_mul_gradeschool(r, a, b);
     } else if a.len() <= MUL_TOOMCOOK3_CUTOFF {
         s_mul_karatsuba_aligned(r, a, b, scratch);
-    } else {
+    } else if a.len() <= MUL_FFT_CUTOFF {
         s_mul_toomcook3_aligned(r, a, b, scratch);
+    } else {
+        s_mul_fft(r, a, b, scratch);
     }
 }
 

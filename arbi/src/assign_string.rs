@@ -508,27 +508,26 @@ mod tests {
     /// cargo test --release --features "std,rand" -p arbi assign_string::tests::tune_divide_and_conquer_cutoff -- --ignored --nocapture
     /// ```
     #[test]
-    #[ignore = "tuning utility, not a test"]
+    #[ignore = "prints cutoff timings"]
     fn tune_divide_and_conquer_cutoff() {
         extern crate std;
         use std::println;
         use std::time::Instant;
 
-        fn time<F: FnMut()>(mut f: F) -> f64 {
-            let start = Instant::now();
+        fn nanos_per_call<F: FnMut()>(mut f: F) -> f64 {
+            let begin = Instant::now();
             f();
-            let once = start.elapsed().as_nanos().max(1) as f64;
+            let once = begin.elapsed().as_nanos().max(1) as f64;
             let calls = ((2.0e6 / once) as usize).clamp(1, 100_000);
-            let mut best = f64::MAX;
-            for _ in 0..12 {
-                let start = Instant::now();
-                for _ in 0..calls {
-                    f();
-                }
-                best =
-                    best.min(start.elapsed().as_nanos() as f64 / calls as f64);
-            }
-            best
+            (0..12)
+                .map(|_| {
+                    let begin = Instant::now();
+                    for _ in 0..calls {
+                        f();
+                    }
+                    begin.elapsed().as_nanos() as f64 / calls as f64
+                })
+                .fold(f64::INFINITY, f64::min)
         }
 
         // `core::hint::black_box` not in Rust 1.65.
@@ -556,7 +555,7 @@ mod tests {
         let mut worst = [0.0f64; 7];
         for batches in sizes {
             let s = random_base_digits(&mut rng, batches * mbs, base);
-            let t_quadratic = time(|| {
+            let t_quadratic = nanos_per_call(|| {
                 sink += quadratic(&s, base).unwrap().size();
             });
             std::print!("{:>8}", batches);
@@ -564,7 +563,7 @@ mod tests {
                 let ratio = if batches <= cutoff {
                     1.0
                 } else {
-                    let t = time(|| {
+                    let t = nanos_per_call(|| {
                         sink += Arbi::from_str_radix_algo_divide_and_conquer(
                             &s, base, cutoff,
                         )

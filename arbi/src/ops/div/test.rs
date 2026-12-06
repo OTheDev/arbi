@@ -429,24 +429,16 @@ fn scratch_sizes() {
 #[ignore]
 fn tune_recursive_cutoff() {
     extern crate std;
-    use std::time::Instant;
+    use crate::util::test::min_secs;
     use std::{print, println};
 
     let (mut rng, _) = get_seedable_rng();
     let candidates: Vec<usize> = (8..=64).step_by(4).collect();
     let mut sizes: Vec<usize> = (16..=128).step_by(8).collect();
-    sizes.extend([160, 200, 256, 320, 400, 512, 800, 1024, 2000]);
-
-    fn time<F: FnMut()>(mut f: F, reps: usize) -> f64 {
-        let mut best = f64::INFINITY;
-        for _ in 0..7 {
-            let start = Instant::now();
-            for _ in 0..reps {
-                f();
-            }
-            best = best.min(start.elapsed().as_secs_f64());
-        }
-        best
+    let mut n = 160;
+    while n <= 2048 {
+        sizes.push(n);
+        n += n / 4;
     }
 
     println!("2n by n: time relative to s_divrem_basecase()");
@@ -462,7 +454,8 @@ fn tune_recursive_cutoff() {
         let reps = core::cmp::max(1, 2_000_000 / (n * n));
         let mut q = vec![0; n + 1];
         let mut r = a.clone();
-        let quadratic = time(
+        let quadratic = min_secs(
+            7,
             || {
                 r.copy_from_slice(&a);
                 s_divrem_basecase(&mut q, &mut r, &b);
@@ -472,7 +465,8 @@ fn tune_recursive_cutoff() {
         print!("{:>6}", n);
         for (i, &cutoff) in candidates.iter().enumerate() {
             let mut scratch = vec![0; recursive_scratch_size(n, n, cutoff)];
-            let ratio = time(
+            let ratio = min_secs(
+                7,
                 || {
                     r.copy_from_slice(&a);
                     s_divrem_recursive(
@@ -506,14 +500,16 @@ fn tune_recursive_cutoff() {
             let mut q = vec![0; n + 1];
             let mut r = a.clone();
             let mut scratch = vec![0; recursive_scratch_size(n, n, n)];
-            let quadratic = time(
+            let quadratic = min_secs(
+                7,
                 || {
                     r.copy_from_slice(&a);
                     s_divrem_basecase(&mut q, &mut r, &b);
                 },
                 reps,
             );
-            let recursive = time(
+            let recursive = min_secs(
+                7,
                 || {
                     r.copy_from_slice(&a);
                     s_divrem_recursive(&mut q, &mut r, &b, n, &mut scratch);
@@ -523,6 +519,6 @@ fn tune_recursive_cutoff() {
             ratios.push(recursive / quadratic);
         }
         ratios.sort_by(|x, y| x.partial_cmp(y).unwrap());
-        println!("{:>6}{:>7.3} (median of 5)", n, ratios[2]);
+        println!("{:>6}{:>7.3} (middle of 5 runs)", n, ratios[2]);
     }
 }

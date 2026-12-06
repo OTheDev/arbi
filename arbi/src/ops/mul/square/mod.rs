@@ -3,10 +3,14 @@ Copyright 2025-2026 Owain Davies
 SPDX-License-Identifier: Apache-2.0 OR MIT
 */
 
+use super::fft::s_square_fft;
 use super::impls::{
     s_add_muldigit_aligned, s_mul_digit, s_toomcook3_interpolate,
 };
-use super::{MUL_SQUARE_KARATSUBA_CUTOFF, MUL_SQUARE_TOOMCOOK3_CUTOFF};
+use super::{
+    MUL_SQUARE_FFT_CUTOFF, MUL_SQUARE_KARATSUBA_CUTOFF,
+    MUL_SQUARE_TOOMCOOK3_CUTOFF,
+};
 use crate::comparisons::s_cmp;
 use crate::ops::add::impls::{
     s_iadd, s_isub, s_isub_aligned_from_other, s_sub,
@@ -20,8 +24,10 @@ pub(crate) fn s_square(w: &mut [Digit], a: &[Digit], scratch: &mut [Digit]) {
         s_square_quadratic(w, a);
     } else if a.len() <= MUL_SQUARE_TOOMCOOK3_CUTOFF {
         s_square_karatsuba(w, a, scratch);
-    } else {
+    } else if a.len() <= MUL_SQUARE_FFT_CUTOFF {
         s_square_toomcook3(w, a, scratch);
+    } else {
+        s_square_fft(w, a, scratch);
     }
 }
 
