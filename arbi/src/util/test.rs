@@ -1,5 +1,5 @@
 /*
-Copyright 2024-2025 Owain Davies
+Copyright 2024-2026 Owain Davies
 SPDX-License-Identifier: Apache-2.0 OR MIT
 */
 
@@ -109,4 +109,21 @@ pub(crate) mod float {
             )
         }
     }
+}
+
+/// Min seconds over `samples` samples by `reps` consecutive calls of `f`.
+pub(crate) fn min_secs<F: FnMut()>(
+    samples: usize,
+    mut f: F,
+    reps: usize,
+) -> f64 {
+    (0..samples)
+        .map(|_| {
+            let begin = std::time::Instant::now();
+            for _ in 0..reps {
+                f();
+            }
+            begin.elapsed().as_secs_f64()
+        })
+        .fold(f64::INFINITY, f64::min)
 }

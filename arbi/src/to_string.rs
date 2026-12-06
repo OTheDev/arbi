@@ -766,7 +766,7 @@ pub(crate) mod tests {
 
     /* Divide and conquer */
 
-    /// Not a test. Helps choosing `TO_STRING_DIVIDE_AND_CONQUER_CUTOFF`.
+    /// Prints timings used to choose `TO_STRING_DIVIDE_AND_CONQUER_CUTOFF`.
     ///
     /// ```text
     /// cargo test --release --features "std,rand" -p arbi to_string::tests::tune_divide_and_conquer_cutoff -- --ignored --nocapture
@@ -786,14 +786,14 @@ pub(crate) mod tests {
             4096, 10000,
         ];
 
-        fn time<F: FnMut() -> usize>(mut f: F, sink: &mut usize) -> f64 {
-            let mut best = f64::INFINITY;
-            for _ in 0..5 {
-                let start = Instant::now();
-                *sink = sink.wrapping_add(f());
-                best = best.min(start.elapsed().as_secs_f64());
-            }
-            best
+        fn min_secs<F: FnMut() -> usize>(mut f: F, sink: &mut usize) -> f64 {
+            (0..5)
+                .map(|_| {
+                    let begin = Instant::now();
+                    *sink = sink.wrapping_add(f());
+                    begin.elapsed().as_secs_f64()
+                })
+                .fold(f64::INFINITY, f64::min)
         }
 
         let mut sink = 0;
@@ -806,13 +806,13 @@ pub(crate) mod tests {
         let mut worst = [0.0f64; 9];
         for size in sizes {
             let a = random_arbi(size * Digit::BITS as usize);
-            let quadratic = time(|| generic(&a, base).len(), &mut sink);
+            let quadratic = min_secs(|| generic(&a, base).len(), &mut sink);
             print!("{:>8}", size);
             for (i, cutoff) in candidates.into_iter().enumerate() {
                 let ratio = if a.size() <= cutoff {
                     1.0
                 } else {
-                    time(
+                    min_secs(
                         || divide_and_conquer(&a, base, cutoff).len(),
                         &mut sink,
                     ) / quadratic

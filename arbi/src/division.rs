@@ -831,7 +831,7 @@ mod test_divrem {
     }
 
     #[test]
-    fn test_zero_quotient_is_not_negative() {
+    fn test_negative_dividend_smaller_than_divisor() {
         let a = Arbi::from_digits(alloc::vec![1, 0, 0, 5], true);
         let b = Arbi::from_digits(alloc::vec![2, 0, 0, 5], false);
         let (quot, rem) = a.divrem(&b);
