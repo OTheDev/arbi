@@ -7,5 +7,5 @@ mod add;
 mod bit;
 pub(crate) mod div;
 pub(crate) mod mul;
-mod shl;
-mod shr;
+pub(crate) mod shl;
+pub(crate) mod shr;
