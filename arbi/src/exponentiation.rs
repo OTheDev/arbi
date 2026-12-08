@@ -858,8 +858,11 @@ mod tests {
         extern crate std;
 
         for m in [2_u32, 4, 64, 100] {
-            let e = Arbi::MAX_BITS / m as u128;
+            // Least e with m e >= Arbi::MAX_BITS
+            let e = (Arbi::MAX_BITS + (m as u128 - 1)) / m as u128;
             assert!(e < Arbi::MAX_BITS);
+            assert!(m as u128 * e >= Arbi::MAX_BITS);
+            assert!(m as u128 * (e - 1) < Arbi::MAX_BITS);
             for d in [1, 3, -7] {
                 let a: Arbi = Arbi::from(d) << m;
                 let result = std::panic::catch_unwind(|| (&a).pow(e));
