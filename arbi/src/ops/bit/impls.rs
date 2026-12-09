@@ -1,10 +1,11 @@
 /*
-Copyright 2025 Owain Davies
+Copyright 2025-2026 Owain Davies
 SPDX-License-Identifier: Apache-2.0 OR MIT
 */
 
 use crate::util::view::ArbiLikeView;
 use crate::{Arbi, Assign, Digit};
+use alloc::vec::Vec;
 
 #[derive(Debug, Copy, Clone)]
 pub enum BitwiseOp {
@@ -53,6 +54,73 @@ fn smag_digit_of_neg_res(
     };
     *carry = overflow;
     digit
+}
+
+#[inline]
+fn inplace_bitwise_op_nonneg(x: &mut Vec<Digit>, y: &[Digit], op: BitwiseOp) {
+    let x_size = x.len();
+    let y_size = y.len();
+    let common = if x_size < y_size { x_size } else { y_size };
+
+    // Common digits
+    let x_common = &mut x[..common];
+    let y_common = &y[..common];
+    match op {
+        BitwiseOp::And => {
+            for j in 0..common {
+                x_common[j] &= y_common[j];
+            }
+        }
+        BitwiseOp::Ior => {
+            for j in 0..common {
+                x_common[j] |= y_common[j];
+            }
+        }
+        BitwiseOp::Xor => {
+            for j in 0..common {
+                x_common[j] ^= y_common[j];
+            }
+        }
+    }
+
+    // Larger operand
+    match op {
+        // z & 0 = 0
+        BitwiseOp::And => x.truncate(common),
+        // z | 0 = z ^ 0 = z
+        BitwiseOp::Ior | BitwiseOp::Xor => {
+            if y_size > x_size {
+                x.extend_from_slice(&y[common..]);
+            }
+        }
+    }
+}
+
+#[inline]
+fn assign_bitwise_op_nonneg(
+    z: &mut Vec<Digit>,
+    x: &[Digit],
+    y: &[Digit],
+    op: BitwiseOp,
+) {
+    debug_assert!(x.len() >= y.len());
+    let (x_lo, x_hi) = x.split_at(y.len());
+    z.clear();
+    match op {
+        BitwiseOp::And => {
+            z.extend(x_lo.iter().zip(y).map(|(a, b)| a & b));
+        }
+        BitwiseOp::Ior => {
+            z.reserve(x.len());
+            z.extend(x_lo.iter().zip(y).map(|(a, b)| a | b));
+            z.extend_from_slice(x_hi);
+        }
+        BitwiseOp::Xor => {
+            z.reserve(x.len());
+            z.extend(x_lo.iter().zip(y).map(|(a, b)| a ^ b));
+            z.extend_from_slice(x_hi);
+        }
+    }
 }
 
 /*
@@ -276,6 +344,11 @@ macro_rules! bitwise_op_size_gte_impl {
 
 macro_rules! inplace_bitwise_op {
     ($self:expr, $other:expr, $op:expr) => {{
+        if !$self.neg && !$other.neg {
+            inplace_bitwise_op_nonneg(&mut $self.vec, &$other.vec, $op);
+            $self.trim();
+            return;
+        }
         let x_size: usize = $self.size();
         let y_size: usize = $other.size();
         if x_size >= y_size {
@@ -321,6 +394,12 @@ impl Arbi {
             } else {
                 (x, y, x.size(), y.size())
             };
+        if !x.neg && !y.neg {
+            assign_bitwise_op_nonneg(&mut self.vec, &x.vec, &y.vec, op);
+            self.neg = false;
+            self.trim();
+            return;
+        }
         if y_size == 0 {
             match op {
                 BitwiseOp::And => self.make_zero(),
@@ -379,6 +458,74 @@ mod tests {
     use crate::{Arbi, DDigit, Digit};
     use alloc::{format, vec};
     use core::ops::RangeInclusive;
+
+    #[test]
+    fn test_bitwise_operations_multi_digit() {
+        use crate::util::test::{random_arbi, Rng};
+
+        fn reference(x: &Arbi, y: &Arbi, op: BitwiseOp) -> Arbi {
+            assert!(!x.is_negative() && !y.is_negative());
+            let n = x.size().max(y.size());
+            let digit = |a: &Arbi, i: usize| a.vec.get(i).copied().unwrap_or(0);
+            let mut z = Arbi::zero();
+            for i in 0..n {
+                z.vec.push(match op {
+                    BitwiseOp::And => digit(x, i) & digit(y, i),
+                    BitwiseOp::Ior => digit(x, i) | digit(y, i),
+                    BitwiseOp::Xor => digit(x, i) ^ digit(y, i),
+                });
+            }
+            z.trim();
+            z
+        }
+
+        let (mut rng, _) = get_seedable_rng();
+        let mut result = Arbi::from(-1);
+        for x_digits in 0..=9_usize {
+            for y_digits in 0..=9_usize {
+                for _ in 0..40 {
+                    let x = random_arbi(x_digits * Digit::BITS as usize);
+                    let mut y = random_arbi(y_digits * Digit::BITS as usize);
+                    if rng.gen::<bool>() && x.size() == y.size() {
+                        let keep = rng.gen_range(0..=y.size());
+                        y.vec[keep..].copy_from_slice(&x.vec[keep..]);
+                        y.trim();
+                    }
+                    for op in [BitwiseOp::And, BitwiseOp::Ior, BitwiseOp::Xor] {
+                        let expected = reference(&x, &y, op);
+
+                        result.assign_bitwise_operation(&x, &y, op);
+                        assert_eq!(result, expected, "{:?} {} {}", op, x, y);
+                        assert!(!result.is_negative());
+
+                        let mut t = x.clone();
+                        t.inplace_bitwise_op(&y, op);
+                        assert_eq!(t, expected, "{:?} {} {}", op, x, y);
+
+                        let mut t = y.clone();
+                        t.inplace_bitwise_op(&x, op);
+                        assert_eq!(t, expected, "{:?} {} {}", op, y, x);
+
+                        let mut t = x.clone();
+                        t.inplace_bitwise_op_with_arbi_like_view(
+                            y.as_arbi_like_view(),
+                            op,
+                        );
+                        assert_eq!(t, expected, "{:?} {} {}", op, x, y);
+                    }
+
+                    // x + y == 2 * (x & y) + (x ^ y) == (x & y) + (x | y)
+                    for (a, b) in
+                        [(x.clone(), y.clone()), (-&x, y.clone()), (-&x, -&y)]
+                    {
+                        let sum = &a + &b;
+                        assert_eq!((&a ^ &b) + ((&a & &b) << 1_u32), sum);
+                        assert_eq!((&a | &b) + (&a & &b), sum);
+                    }
+                }
+            }
+        }
+    }
 
     struct BitwiseTestCase {
         name: &'static str,
