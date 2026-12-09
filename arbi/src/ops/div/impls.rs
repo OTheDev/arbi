@@ -9,7 +9,7 @@ use crate::ops::add::impls::{
 };
 use crate::ops::div::{DIV_RECURSIVE_CUTOFF, DIV_RECURSIVE_CUTOFF_MIN};
 use crate::ops::mul::impls::{s_mul_general, s_sub_muldigit_aligned};
-use crate::{DDigit, Digit};
+use crate::{Arbi, DDigit, Digit};
 use core::cmp::Ordering;
 
 #[allow(dead_code)]
@@ -83,15 +83,48 @@ pub(crate) fn s_divrem_basecase(q: &mut [Digit], a: &mut [Digit], b: &[Digit]) {
 
     let vp = b[n - 1] as DDigit;
     let vpp = b[n - 2] as DDigit;
+    // v <- RECIPROCAL_WORD(b_{n-1}) from Moller and Granlund, "Improved
+    // division by invariant integers".
+    // v = (B^2 - 1) / d - B where d here is b[n - 1]
+    let v = if m > 1 {
+        // This path using v is not at all necessary for correctness of the
+        // algorithm, but is an optimization to minimize costly hardware
+        // divisions in the loop in step (2) as div_2_by_1() uses no hardware
+        // division. (We could remove v from this function.) m > 1 is an
+        // empirical choice, not mandated by this optimization path. Also
+        // reasonable as reciprocal_word() itself costs a division, so it can
+        // only pay off with more than one quotient digit.
+        Some(Arbi::reciprocal_word(b[n - 1]))
+    } else {
+        None
+    };
 
     // (2) for j from m - 1 downto 0 do
     // Invariant: A < β^(j+1) B.
     for j in (0..m).rev() {
         // (3) q_j^* <- floor((a_{n+j} β + a_{n+j-1}) / b_{n-1})
-        let tmp =
-            ((a[j + n] as DDigit) << Digit::BITS) | a[j + n - 1] as DDigit;
-        let mut q_hat = tmp / vp;
-        let mut r_hat = tmp % vp;
+        // Both branches in the match below compute this (and its remainder).
+        // The first branch is cheaper and computes this if the conditions of
+        // DIV2BY1 are satisfied.
+        let mut q_hat: DDigit;
+        let mut r_hat: DDigit;
+        match v {
+            // (q, r) <- DIV2BY1(<u_1, u_0>, d, v) from Moller and Granlund
+            // In: B/2 <= d < B, u_1 < d, v = (B^2 - 1) / d - B
+            // Here, d is b[n-1], u_1 is a[n+j], u_0 is a[n+j-1]
+            Some(v) if a[j + n] < b[n - 1] => {
+                let (q, r) =
+                    Arbi::div_2_by_1(a[j + n], a[j + n - 1], b[n - 1], v);
+                q_hat = q as DDigit;
+                r_hat = r as DDigit;
+            }
+            _ => {
+                let tmp = ((a[j + n] as DDigit) << Digit::BITS)
+                    | a[j + n - 1] as DDigit;
+                q_hat = tmp / vp;
+                r_hat = tmp % vp;
+            }
+        }
 
         // (4) q_j <- min(q_j^*, β - 1), as from step D3 of Knuth Algorithm D.
         while q_hat >= BASE

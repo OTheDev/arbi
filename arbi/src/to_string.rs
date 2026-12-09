@@ -14,7 +14,7 @@ use core::convert::TryInto;
 ///
 /// Determined empirically via `tune_divide_and_conquer_cutoff` below. Revisit
 /// each time division code becomes faster.
-const TO_STRING_DIVIDE_AND_CONQUER_CUTOFF: usize = 34;
+const TO_STRING_DIVIDE_AND_CONQUER_CUTOFF: usize = 24;
 
 /// `reciprocal_word()` of normalized `base_pow_mbs`.
 const BASE_POW_MBS_RECIPROCALS: [Digit; 37] = {
