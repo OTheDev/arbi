@@ -1,5 +1,5 @@
 /*
-Copyright 2024-2025 Owain Davies
+Copyright 2024-2026 Owain Davies
 SPDX-License-Identifier: Apache-2.0 OR MIT
 */
 
@@ -107,11 +107,72 @@ impl Arbi {
     /// let z = x.checked_to_i16();
     /// assert!(z.is_none());
     /// ```
+    #[inline]
     pub fn $to_checked(&self) -> Option<$t> {
-        if self.$fits() {
-            Some(self.$to_unchecked())
+        type TargetT = $t;
+        const T_BITS: u32 = TargetT::BITS;
+        const T_IS_SIGNED: bool = TargetT::IS_SIGNED;
+
+        if T_BITS >= Digit::BITS {
+            const T_IS_WIDER: bool = T_BITS > Digit::BITS;
+            let digits = &self.vec[..];
+            let magnitude: TargetT = match digits.len() {
+                0 => return Some(0),
+                1 => digits[0] as TargetT,
+                2 if T_IS_WIDER => {
+                    (digits[1] as TargetT).shl(Digit::BITS)
+                        | digits[0] as TargetT
+                }
+                n if n <= (T_BITS / Digit::BITS) as usize => {
+                    let mut magnitude: TargetT = 0;
+                    for digit in digits.iter().rev() {
+                        magnitude =
+                            magnitude.shl(Digit::BITS) | *digit as TargetT;
+                    }
+                    magnitude
+                }
+                _ => return None,
+            };
+            let value = if self.is_negative() {
+                (0 as TargetT).wrapping_sub(magnitude)
+            } else {
+                magnitude
+            };
+            if T_IS_SIGNED {
+                #[allow(unused_comparisons)]
+                let value_is_negative = value < 0;
+                if value_is_negative == self.is_negative() {
+                    Some(value)
+                } else {
+                    None
+                }
+            } else if self.is_negative() {
+                None
+            } else {
+                Some(value)
+            }
         } else {
-            None
+            let digit = match self.vec[..] {
+                [] => return Some(0),
+                [digit] => digit,
+                _ => return None,
+            };
+            let limit = if !self.is_negative() {
+                TargetT::MAX as Digit
+            } else if T_IS_SIGNED {
+                (TargetT::MAX as Digit).wrapping_add(1)
+            } else {
+                return None;
+            };
+            if digit > limit {
+                return None;
+            }
+            let magnitude = digit as TargetT;
+            Some(if self.is_negative() {
+                (0 as TargetT).wrapping_sub(magnitude)
+            } else {
+                magnitude
+            })
         }
     }
 
@@ -126,9 +187,9 @@ impl Arbi {
     /// x += 1;
     /// assert!(!x.fits_u8());
     /// ```
+    #[inline]
     pub fn $fits(&self) -> bool {
-        type TargetT = $t;
-        (&TargetT::MIN..=&TargetT::MAX).contains(&self)
+        self.$to_checked().is_some()
     }
 }
 
@@ -283,3 +344,61 @@ impl_to_integral!(
     u128 => (wrapping_to_u128, checked_to_u128, fits_u128),
     usize => (wrapping_to_usize, checked_to_usize, fits_usize)
 );
+
+#[cfg(test)]
+mod tests_fits_boundaries {
+    use crate::Arbi;
+
+    #[test]
+    fn around_128_bits() {
+        let two_127 = Arbi::one() << 127_u32;
+        let two_128 = Arbi::one() << 128_u32;
+
+        // i128
+        assert_eq!((-&two_127).checked_to_i128(), Some(i128::MIN));
+        assert_eq!((&two_127 - Arbi::one()).checked_to_i128(), Some(i128::MAX));
+        assert_eq!(two_127.checked_to_i128(), None);
+        assert_eq!((-&two_127 - Arbi::one()).checked_to_i128(), None);
+        assert!(!(-&two_127 - Arbi::one()).fits_i128());
+        assert!((-&two_127).fits_i128());
+
+        // u128
+        assert_eq!((&two_128 - Arbi::one()).checked_to_u128(), Some(u128::MAX));
+        assert_eq!(two_128.checked_to_u128(), None);
+        assert_eq!(Arbi::from(-1).checked_to_u128(), None);
+        assert_eq!((-&two_128).checked_to_u128(), None);
+        // Negative
+        assert_eq!((-(Arbi::one() << 64_u32)).checked_to_u128(), None);
+        assert_eq!((-&two_127).checked_to_u128(), None);
+        assert!(!(-&two_127).fits_u128());
+        assert_eq!((-(Arbi::one() << 32_u32)).checked_to_u64(), None);
+        assert_eq!(Arbi::zero().checked_to_u128(), Some(0));
+
+        // More than 128 bits
+        for shift in [128_u32, 129, 191, 192, 193, 256, 1000] {
+            for x in [Arbi::one() << shift, -(Arbi::one() << shift)] {
+                assert!(!x.fits_i8() && !x.fits_u8());
+                assert!(!x.fits_i64() && !x.fits_u64());
+                assert!(!x.fits_i128() && !x.fits_u128());
+                assert_eq!(x.checked_to_i128(), None);
+                assert_eq!(x.checked_to_u128(), None);
+                assert_eq!(x.checked_to_usize(), None);
+            }
+        }
+    }
+
+    #[test]
+    fn negative_values_and_small_types() {
+        assert_eq!(Arbi::from(-128).checked_to_i8(), Some(i8::MIN));
+        assert_eq!(Arbi::from(-129).checked_to_i8(), None);
+        assert_eq!(Arbi::from(127).checked_to_i8(), Some(i8::MAX));
+        assert_eq!(Arbi::from(128).checked_to_i8(), None);
+        assert_eq!(Arbi::from(255).checked_to_u8(), Some(u8::MAX));
+        assert_eq!(Arbi::from(256).checked_to_u8(), None);
+        assert_eq!(Arbi::from(-1).checked_to_u8(), None);
+        assert_eq!(Arbi::from(-1).checked_to_usize(), None);
+        assert_eq!(Arbi::from(i64::MIN).checked_to_i64(), Some(i64::MIN));
+        assert_eq!((Arbi::from(i64::MIN) - Arbi::one()).checked_to_i64(), None);
+        assert_eq!(Arbi::from(isize::MIN).checked_to_isize(), Some(isize::MIN));
+    }
+}
