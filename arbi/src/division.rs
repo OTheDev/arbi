@@ -17,6 +17,25 @@ use core::ops::{Div, DivAssign, Rem, RemAssign};
 /// Small normalized divisor copies can live on the stack
 const DIV_STACK_DIGITS: usize = 48;
 
+/// v_0 <- floor((2^19 - 3 2^8)/d_9) from step (5) of RECIPROCAL_WORD(d),
+/// Algorithm 2 of Moller and Granlund.
+///
+/// Index d_9 - 2^8 gives the needed v_0.
+///
+/// Since d is normalized, 2^8 <= d_9 < 2^9 ==> top 9 bits of d can only be
+/// 1 << 8 different values.
+/// Since d_9 >= 2^8, v_0 <= (2^19 - 3 2^8) / 2^8 = 2045 <= u16::MAX.
+#[cfg(target_pointer_width = "64")]
+const V0_TABLE: [u16; 1 << 8] = {
+    let mut table = [0; 1 << 8];
+    let mut d9 = 1 << 8;
+    while d9 < 1 << 9 {
+        table[d9 - (1 << 8)] = (((1 << 19) - 3 * (1 << 8)) / d9) as u16;
+        d9 += 1;
+    }
+    table
+};
+
 impl Arbi {
     /// (Q, r) <- DIV_NBY1(U, d) from Moller and Granlund, "Improved division by
     /// invariant integers".
@@ -119,6 +138,50 @@ impl Arbi {
         rem as Digit
     }
 
+    /// v <- RECIPROCAL_WORD(d) (Algorithm 2) from Moller and Granlund.
+    /// In: B/2 <= d < B
+    ///
+    /// Mathematically:
+    ///     v = floor((B^2 - 1) / d) - B
+    ///     B = 2^Digit::BITS
+    ///
+    /// /* Everything in this func is correct */
+    #[cfg(target_pointer_width = "64")]
+    #[inline]
+    pub(crate) const fn reciprocal_word(d: Digit) -> Digit {
+        debug_assert!(d >> (Digit::BITS - 1) == 1);
+        // (1) d_0 <- d mod 2
+        let d0 = d & 1;
+        // (2) d_9 <- floor(2^(-55) d)
+        let d9 = d >> 55;
+        // (3) d_40 <- floor(2^(-24) d) + 1
+        let d40 = (d >> 24) + 1;
+        // (4) d_63 <- ceil(d / 2)
+        // ceil(a / b) = (a + b - 1) / b for a, b integers. Thus ceil(a / 2) =
+        // (a + 1) / 2. a + 1 can overflow. To avoid that, calculate
+        // ceil(a / 2) as floor(a/2) + (is a odd?) = floor(a/2) + (a mod 2),
+        // which cannot overflow.
+        let d63 = (d >> 1) + d0;
+        // (5) v_0 <- floor((2^19 - 3 2^8) / d_9), table lookup
+        let v0 = V0_TABLE[(d9 - (1 << 8)) as usize] as Digit;
+        // (6) v_1 <- 2^11 v_0 - floor(2^(-40) v_0^2 d_40) - 1
+        let v1 = (v0 << 11) - ((v0 * v0 * d40) >> 40) - 1;
+        // (7) v_2 <- 2^13 v_1 + floor(2^(-47) v_1 (2^60 - v_1 d_40))
+        let v2 = (v1 << 13) + ((v1 * ((1 << 60) - v1 * d40)) >> 47);
+        // (8) e <- 2^96 - v_2 d_63 + floor(v_2 / 2) d_0
+        // Modulo 2^64, 2^96 = 0.
+        // Thus modulo 2^64, e = floor(v_2 / 2) d_0 - v_2 d_63
+        let e = ((v2 >> 1) * d0).wrapping_sub(v2.wrapping_mul(d63));
+        // (9) v_3 <- (2^31 v_2 + floor(2^(-65) v_2 e)) mod 2^64
+        let v3 = (v2 << 31)
+            .wrapping_add(((v2 as DDigit * e as DDigit) >> 65) as Digit);
+        // (10) v_4 <- (v_3 - floor(2^(-64) (v_3 + 2^64 + 1) d)) mod 2^64
+        let tmp = v3 as DDigit * d as DDigit + d as DDigit;
+        let v4 = v3.wrapping_sub(((tmp >> 64) as Digit).wrapping_add(d));
+        // (11) return v_4
+        v4
+    }
+
     /// See equation (1) or algorithm (2) of Moller and Granlund's "Improved
     /// division by invariant integers", which computes:
     ///
@@ -129,6 +192,7 @@ impl Arbi {
     /// as algorithm (2) as we make use of double-`Digit` division explicitly
     /// as a `Digit` in this library always allows a builtin double-digit type
     /// from Rust.
+    #[cfg(not(target_pointer_width = "64"))]
     #[inline]
     pub(crate) const fn reciprocal_word(d: Digit) -> Digit {
         debug_assert!(d >> (Digit::BITS - 1) == 1);
@@ -173,6 +237,216 @@ impl Arbi {
         }
         // (11) return q1, r
         (q1, r)
+    }
+
+    /// v <- RECIPROCAL_WORD_3BY2(<d_1, d_0>) (Algorithm 6) from Moller and
+    /// Granlund.
+    ///
+    /// In: B/2 <= d_1 < B
+    ///
+    /// Mathematically:
+    ///     v = floor((B^3 - 1) / <d_1, d_0>) - B
+    ///     B = 2^Digit::BITS
+    ///
+    /// /* This impl is correct */
+    #[inline]
+    pub(crate) fn reciprocal_word_3by2(d1: Digit, d0: Digit) -> Digit {
+        debug_assert!(d1 >> (Digit::BITS - 1) == 1);
+        // (1) v <- RECIPROCAL_WORD(d_1)
+        let mut v = Self::reciprocal_word(d1);
+        // (2) p <- d_1 v mod B
+        let mut p = d1.wrapping_mul(v);
+        // (3) p <- (p + d_0) mod B
+        p = p.wrapping_add(d0);
+        // (4) if p < d_0
+        if p < d0 {
+            // (5) v <- v - 1
+            v = v.wrapping_sub(1);
+            // (6) if p >= d_1
+            if p >= d1 {
+                // (7) v <- v - 1
+                v = v.wrapping_sub(1); // need wrapping?
+                                       // (8) p <- p - d_1
+                p -= d1;
+            }
+            // (9) p <- (p - d_1) mod B
+            p = p.wrapping_sub(d1);
+        }
+        // (10) <t_1, t_0> <- v d_0
+        let t = v as DDigit * d0 as DDigit;
+        let (t1, t0) = ((t >> Digit::BITS) as Digit, t as Digit);
+        // (11) p <- (p + t_1) mod B
+        p = p.wrapping_add(t1);
+        // (12) if p < t_1
+        if p < t1 {
+            // (13) v <- v - 1
+            v = v.wrapping_sub(1);
+            // (14) if <p, t_0> >= <d_1, d_0>
+            if (p, t0) >= (d1, d0) {
+                // (15) v <- v - 1
+                v = v.wrapping_sub(1); // need wrapping?
+            }
+        }
+        // (16) return v
+        v
+    }
+
+    /// (q, <r_1, r_0>) <- DIV3BY2(<u_2, u_1, u_0>, <d_1, d_0>, v) (Algo. 5 +
+    /// Theorem 3) from Moller and Granlund.
+    ///
+    /// In:
+    ///     B/2 <= d_1 < B,
+    ///     <u_2, u_1> < <d_1, d_0>,
+    ///     v = floor((B^3 - 1) / <d_1, d_0>) - B
+    ///
+    /// This is correct
+    #[inline(always)]
+    pub(crate) fn div_3_by_2(
+        u2: Digit,
+        u1: Digit,
+        u0: Digit,
+        d: DDigit,
+        v: Digit,
+    ) -> (Digit, DDigit) {
+        let (d1, d0) = ((d >> Digit::BITS) as Digit, d as Digit);
+
+        debug_assert!(d1 >> (Digit::BITS - 1) == 1);
+        debug_assert!((((u2 as DDigit) << Digit::BITS) | u1 as DDigit) < d);
+
+        // (1) <q_1, q_0> <- v u_2
+        // (2) <q_1, q_0> <- <q_1, q_0> + <u_2, u_1>
+        let q: DDigit = (v as DDigit * u2 as DDigit)
+            + (((u2 as DDigit) << Digit::BITS) | u1 as DDigit);
+        let mut q1 = (q >> Digit::BITS) as Digit;
+        let q0 = q as Digit;
+
+        // (3) r_1 <- (u_1 - q_1 d_1) mod B
+        let r1 = u1.wrapping_sub(q1.wrapping_mul(d1));
+
+        // (4) <t_1, t_0> <- d_0 q_1
+        let t: DDigit = d0 as DDigit * q1 as DDigit;
+
+        // (5) <r_1, r_0> <- (<r_1, u_0> - <t_1, t_0> - <d_1, d_0>) mod B^2
+        let mut r: DDigit = (((r1 as DDigit) << Digit::BITS) | u0 as DDigit)
+            .wrapping_sub(t)
+            .wrapping_sub(d);
+
+        // (6) q_1 <- (q_1 + 1) mod B
+        q1 = q1.wrapping_add(1);
+
+        // (7) if r_1 >= q_0
+        if (r >> Digit::BITS) as Digit >= q0 {
+            // (8) q_1 <- (q_1 - 1) mod B
+            q1 = q1.wrapping_sub(1);
+
+            // (9) <r_1, r_0> <- (<r_1, r_0> + <d_1, d_0>) mod B^2
+            r = r.wrapping_add(d);
+        }
+
+        // (10) if <r_1, r_0> >= <d_1, d_0>
+        if r >= d {
+            // (11) q_1 <- q_1 + 1
+            q1 += 1;
+            // (12) <r_1, r_0> <- <r_1, r_0> - <d_1, d_0>
+            r -= d;
+        }
+        // (13) return q_1, <r_1, r_0>
+        (q1, r)
+    }
+
+    /// (Q, <r_1, r_0>) <- DIV_NBY2(U, <d_1, d_0>). This is not stated in
+    /// Moller and Granlund but adapts their DIV_NBY2 (algorithm 7) to the
+    /// two-digit divisor case. Uses DIV3BY2 instead of DIV2BY1.
+    ///
+    /// In: U = <u_{n-1} ... u_0>, B/2 <= d_1 < B (i.e. D =
+    ///     <d_1, d_0> normalized)
+    /// Out: Q = <q_{n-1} ... q_0>, R = <r_1, r_0>
+    /// (1) v <- RECIPROCAL_WORD_3BY2(<d_1, d_0>)
+    /// (2) <r_1, r_0> <- 0
+    /// (3) for j = n - 1, ..., 0
+    /// (4)     (q_j, <r_1, r_0>) <- DIV3BY2(<r_1, r_0, u_j>, <d_1, d_0>, v)
+    /// (5) return Q, <r_1, r_0>
+    ///
+    /// Recall quote for DIV_NBY1 from the paper:
+    ///     "To also handle unnormalised divisors, we select a shift count k
+    ///      such that B/2 <= 2^k d < B. [The algorithm] can then be applied to
+    ///      the shifted operands 2^k U and 2^k d. The quotient is unchanged by
+    ///      this transformation, while the resulting remainder has to be
+    ///      shifted k bits right at the end. Shifting of U can be done on the
+    ///      fly in the main loop."
+    ///
+    /// That is applied here except that B/2 <= 2^k d < B is replaced by
+    /// B^2 / 2 <= 2^k D < B^2.
+    ///
+    /// This function expects 0 < d_1 < B, q.len() = n if q not `None` (else Q
+    /// not stored). Returns R.
+    fn div_n_by_2(
+        mut q: Option<&mut [Digit]>,
+        u: &[Digit],
+        d: DDigit,
+    ) -> DDigit {
+        debug_assert!((d >> Digit::BITS) != 0);
+
+        let n = u.len();
+        // B^2 / 2 <= 2^k D < B^2
+        let k = d.leading_zeros();
+        let d = d << k;
+        // (1) v <- RECIPROCAL_WORD_3BY2(<d_1, d_0>)
+        let v =
+            Self::reciprocal_word_3by2((d >> Digit::BITS) as Digit, d as Digit);
+        let mut r: DDigit;
+        if k == 0 {
+            /* D normalized */
+            // Note (2) plus first iteration of (3)-(4) can be moved up to this
+            // step as an optimization to avoid one expensive div_3_by_2() call,
+            // similarly for the k != 0 case. Future optimization. TODO.
+            // (2) <r_1, r_0> <- 0
+            r = 0;
+            // (3) for j = n - 1, ..., 0
+            for j in (0..n).rev() {
+                // (4) (q_j, <r_1, r_0>) <- DIV3BY2(<r_1, r_0, u_j>, D, v)
+                let (q_j, r_j) = Self::div_3_by_2(
+                    (r >> Digit::BITS) as Digit,
+                    r as Digit,
+                    u[j],
+                    d,
+                    v,
+                );
+                if let Some(q) = q.as_deref_mut() {
+                    q[j] = q_j;
+                }
+                r = r_j;
+            }
+        } else {
+            /* D not normalized, apply algorithm to shifted operands 2^k U,
+            2^k D */
+            let compl_k = Digit::BITS - k;
+            r = (u[n - 1] >> compl_k) as DDigit;
+            // (3) for j = n - 1, ..., 0
+            for j in (0..n).rev() {
+                // (2^k U)[j]
+                let u_j = if j == 0 {
+                    u[0] << k
+                } else {
+                    (u[j] << k) | (u[j - 1] >> compl_k)
+                };
+                // (4) (q_j, <r_1, r_0>) <- DIV3BY2(<r_1, r_0, u_j>, D, v)
+                let (q_j, r_j) = Self::div_3_by_2(
+                    (r >> Digit::BITS) as Digit,
+                    r as Digit,
+                    u_j,
+                    d,
+                    v,
+                );
+                if let Some(q) = q.as_deref_mut() {
+                    q[j] = q_j;
+                }
+                r = r_j;
+            }
+            r >>= k;
+        }
+        // (5) return Q, <r_1, r_0>
+        r
     }
 
     /// (Q, r) <- DIV_NBY1(U, d), algorithm 7 from Moller and Granlund,
@@ -382,6 +656,13 @@ impl Arbi {
         }
     }
 
+    /// <x_1, x_0> as DDigit
+    #[inline]
+    fn two_digits_as_ddigit(x: &[Digit]) -> DDigit {
+        debug_assert!(x.len() == 2);
+        ((x[1] as DDigit) << Digit::BITS) | x[0] as DDigit
+    }
+
     /// |self| <- x
     #[inline]
     fn assign_magnitude_ddigit(&mut self, x: DDigit) {
@@ -410,6 +691,17 @@ impl Arbi {
                 q.trim();
                 q.neg = q.size() > 0 && (n.is_negative() ^ d.is_negative());
             }
+            // num_digits(n) > 2, num_digits(d) = 2
+            None if d.size() == 2 => {
+                q.vec.resize(n.size(), 0);
+                Self::div_n_by_2(
+                    Some(&mut q.vec),
+                    &n.vec,
+                    Self::two_digits_as_ddigit(&d.vec),
+                );
+                q.trim();
+                q.neg = q.size() > 0 && (n.is_negative() ^ d.is_negative());
+            }
             _ => {
                 let mut r = Arbi::zero();
                 Self::tdivide(&mut q, &mut r, n, d);
@@ -418,27 +710,59 @@ impl Arbi {
         q
     }
 
+    /// |N| mod |D|, D != 0, num_digits(D) <= 2 (`None` otherwise)
+    #[inline]
+    fn remainder_magnitude_small_divisor(n: &Self, d: &Self) -> Option<DDigit> {
+        match Self::magnitudes_as_ddigits(&n.vec, &d.vec) {
+            Some((n_abs, d_abs)) if d_abs != 0 => Some(n_abs % d_abs),
+            // num_digits(n) > 2, num_digits(d) = 1
+            None if d.size() == 1 => {
+                Some(Self::div_n_by_1(None, &n.vec, d.vec[0]) as DDigit)
+            }
+            // num_digits(n) > 2, num_digits(d) = 2
+            None if d.size() == 2 => Some(Self::div_n_by_2(
+                None,
+                &n.vec,
+                Self::two_digits_as_ddigit(&d.vec),
+            )),
+            _ => None,
+        }
+    }
+
     /// N % D
     /// Result is negative only when N is negative. Panic on a zero divisor.
     fn tdivide_remainder(n: &Self, d: &Self) -> Self {
         let mut r = Arbi::zero();
-        match Self::magnitudes_as_ddigits(&n.vec, &d.vec) {
-            Some((n_abs, d_abs)) if d_abs != 0 => {
-                r.assign_magnitude_ddigit(n_abs % d_abs);
+        match Self::remainder_magnitude_small_divisor(n, d) {
+            Some(rem) => {
+                r.assign_magnitude_ddigit(rem);
                 r.neg = r.size() > 0 && n.is_negative();
             }
-            // num_digits(n) > 2, num_digits(d) = 1
-            None if d.size() == 1 => {
-                let rem = Self::div_n_by_1(None, &n.vec, d.vec[0]);
-                r.assign_magnitude_ddigit(rem as DDigit);
-                r.neg = r.size() > 0 && n.is_negative();
-            }
-            _ => {
+            None => {
                 let mut q = Arbi::zero();
                 Self::tdivide(&mut q, &mut r, n, d);
             }
         }
         r
+    }
+
+    /// N <- N % D
+    /// N will be negative only if N is negative on entry. Panic on a zero
+    /// divisor.
+    fn tdivide_remainder_assign(n: &mut Self, d: &Self) {
+        let max_capacity =
+            d.size() + core::cmp::max(d.size(), DIV_STACK_DIGITS);
+        if n.vec.capacity() > max_capacity {
+            *n = Self::tdivide_remainder(n, d);
+            return;
+        }
+        match Self::remainder_magnitude_small_divisor(n, d) {
+            Some(rem) => {
+                n.assign_magnitude_ddigit(rem);
+                n.neg = n.size() > 0 && n.neg;
+            }
+            None => *n = Self::tdivide_remainder(n, d),
+        }
     }
 
     pub(crate) fn ddivide(
@@ -476,6 +800,15 @@ impl Arbi {
         } else if size_d == 1 {
             q.vec.resize(size_n, 0);
             Self::ddiv_algo_single(q, r, n, d);
+        } else if size_d == 2 {
+            q.vec.resize(size_n, 0);
+            let rem = Self::div_n_by_2(
+                Some(&mut q.vec),
+                n,
+                Self::two_digits_as_ddigit(d),
+            );
+            r.assign_magnitude_ddigit(rem);
+            q.trim();
         } else {
             Self::ddiv_algo_knuth(q, r, n, d);
             // Self::div_algo_binary(q, r, n, d);
@@ -582,8 +915,9 @@ impl<'a> DivAssign<&'a Arbi> for Arbi {
 impl Rem<Arbi> for Arbi {
     type Output = Arbi;
 
-    fn rem(self, rhs: Arbi) -> Arbi {
-        Arbi::tdivide_remainder(&self, &rhs)
+    fn rem(mut self, rhs: Arbi) -> Arbi {
+        Arbi::tdivide_remainder_assign(&mut self, &rhs);
+        self
     }
 }
 
@@ -591,8 +925,9 @@ impl Rem<Arbi> for Arbi {
 impl<'a> Rem<&'a Arbi> for Arbi {
     type Output = Arbi;
 
-    fn rem(self, rhs: &'a Arbi) -> Arbi {
-        Arbi::tdivide_remainder(&self, rhs)
+    fn rem(mut self, rhs: &'a Arbi) -> Arbi {
+        Arbi::tdivide_remainder_assign(&mut self, rhs);
+        self
     }
 }
 
@@ -608,14 +943,14 @@ impl<'a> Rem<&'a Arbi> for &Arbi {
 /// See the [`div()`](#method.div) method.
 impl RemAssign<Arbi> for Arbi {
     fn rem_assign(&mut self, rhs: Arbi) {
-        *self = Arbi::tdivide_remainder(self, &rhs);
+        Arbi::tdivide_remainder_assign(self, &rhs);
     }
 }
 
 /// See the [`div()`](#method.div) method.
 impl<'a> RemAssign<&'a Arbi> for Arbi {
     fn rem_assign(&mut self, rhs: &'a Arbi) {
-        *self = Arbi::tdivide_remainder(self, rhs);
+        Arbi::tdivide_remainder_assign(self, rhs);
     }
 }
 
@@ -900,6 +1235,69 @@ mod test_operand_sizes {
     }
 
     #[test]
+    fn two_digit_divisors() {
+        let (mut rng, _) = get_seedable_rng();
+        let die = get_uniform_die(0, Digit::MAX);
+        for n in 1..=9_usize {
+            for leading_zeros in [0, 1, Digit::BITS / 2, Digit::BITS - 1] {
+                for pattern in 0..4 {
+                    for (a_negative, b_negative) in SIGNS {
+                        let d1 = match pattern {
+                            0 | 3 => {
+                                die.sample(&mut rng) | (1 << (Digit::BITS - 1))
+                            }
+                            1 => Digit::MAX,
+                            _ => 1 << (Digit::BITS - 1),
+                        } >> leading_zeros;
+                        let d0 = match pattern {
+                            0 => die.sample(&mut rng),
+                            1 => Digit::MAX,
+                            _ => 0,
+                        };
+                        let mut a: Vec<Digit> = (0..n)
+                            .map(|_| match pattern {
+                                0 | 3 => die.sample(&mut rng),
+                                1 => Digit::MAX,
+                                _ => 0,
+                            })
+                            .collect();
+                        a[n - 1] |= 1;
+                        let a = Arbi::from_digits(a, a_negative);
+                        let b = Arbi::from_digits(vec![d0, d1], b_negative);
+
+                        let (q, r) = a.divrem(&b);
+                        assert_eq!(&q * &b + &r, a, "{} {}", a, b);
+                        assert!(
+                            Arbi::cmp_abs(&r, &b) == core::cmp::Ordering::Less,
+                            "{} {}",
+                            a,
+                            b
+                        );
+                        assert_eq!(
+                            r.is_negative(),
+                            a.is_negative() && !r.is_zero()
+                        );
+                        assert_all_forms(&a, &b, &q, &r);
+
+                        let multiple = &a * &b;
+                        let (q, r) = multiple.divrem(&b);
+                        assert_eq!(q, a);
+                        assert!(r.is_zero());
+                        assert_all_forms(&multiple, &b, &q, &r);
+                        let below = &multiple.abs_ref() - Arbi::one();
+                        let (q, r) = below.divrem(&b);
+                        assert_eq!(&q * &b + &r, below, "{} {}", below, b);
+                        assert!(
+                            Arbi::cmp_abs(&r, &b) == core::cmp::Ordering::Less
+                        );
+                        assert_all_forms(&below, &b, &q, &r);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn one_digit_divisors() {
         let (mut rng, _) = get_seedable_rng();
         let die = get_uniform_die(0, Digit::MAX);
@@ -958,6 +1356,49 @@ mod test_operand_sizes {
     }
 
     #[test]
+    fn owned_remainder_reuses_only_a_small_dividend() {
+        for d_digits in 1..=2_usize {
+            let d: Arbi =
+                (Arbi::one() << (d_digits * Digit::BITS as usize)) - 3;
+            let max = d.size() + core::cmp::max(d.size(), DIV_STACK_DIGITS);
+            for capacity in [3, 10, max - 1, max, max + 1, max + 2, 4 * max] {
+                for digits in [3, capacity.min(7), capacity] {
+                    for negative in [false, true] {
+                        let mut n = Arbi::with_capacity(capacity);
+                        n += (Arbi::one() << (digits * Digit::BITS as usize))
+                            - 5;
+                        if negative {
+                            n = -n;
+                        }
+                        let capacity = n.capacity();
+                        let expected = &n % &d;
+                        assert_eq!(&(&n / &d) * &d + &expected, n);
+
+                        let mut assigned = n.clone();
+                        assigned.vec.reserve_exact(capacity - assigned.size());
+                        let before = assigned.capacity();
+                        assigned %= &d;
+                        assert_eq!(assigned, expected);
+                        assert_eq!(
+                            assigned.is_negative(),
+                            expected.is_negative()
+                        );
+                        if before <= max {
+                            assert_eq!(assigned.capacity(), before);
+                        } else {
+                            assert!(assigned.capacity() <= max);
+                        }
+
+                        let owned = n % &d;
+                        assert_eq!(owned, expected);
+                        assert!(owned.capacity() <= max);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     #[should_panic(expected = "Division by zero attempt.")]
     fn quotient_by_zero_panics() {
         let _ = Arbi::from(7) / Arbi::zero();
@@ -1004,6 +1445,48 @@ mod test_div_by_reciprocal {
         );
     }
 
+    fn reciprocal_word_reference(d: Digit) -> Digit {
+        (DDigit::MAX / d as DDigit) as Digit
+    }
+
+    #[test]
+    fn reciprocal_word_matches_definition() {
+        let (mut rng, _) = get_seedable_rng();
+        let die = get_uniform_die(Digit::MIN, Digit::MAX);
+        let check = |d: Digit| {
+            assert_eq!(
+                Arbi::reciprocal_word(d),
+                reciprocal_word_reference(d),
+                "d = {}",
+                d
+            );
+        };
+        for top in 256..512 as Digit {
+            let low_bits = Digit::BITS - 9;
+            let base = top << low_bits;
+            let mask = (1 << low_bits) - 1;
+            for low in [0, 1, 2, mask / 2, mask / 2 + 1, mask - 1, mask] {
+                check(base | low);
+            }
+            for _ in 0..200 {
+                check(base | (die.sample(&mut rng) & mask));
+            }
+        }
+        for shift in 0..Digit::BITS - 1 {
+            for d in [
+                B_HALF | (1 << shift),
+                (B_HALF | (1 << shift)).wrapping_sub(1) | B_HALF,
+                (B_HALF | (1 << shift)) + 1,
+                Digit::MAX - (1 << shift),
+            ] {
+                check(d);
+            }
+        }
+        for _ in 0..1000000 {
+            check(die.sample(&mut rng) | B_HALF);
+        }
+    }
+
     #[test]
     fn reciprocal_word_extremes() {
         assert_eq!(Arbi::reciprocal_word(B_HALF), Digit::MAX);
@@ -1030,6 +1513,117 @@ mod test_div_by_reciprocal {
             let u1 = die.sample(&mut rng) % d;
             let u0 = die.sample(&mut rng);
             assert_div_2_by_1(u1, u0, d);
+        }
+    }
+
+    fn assert_is_reciprocal_word_3by2(v: Digit, d: DDigit) {
+        let b_cubed_minus_1 = (Arbi::one() << (3 * Digit::BITS)) - Arbi::one();
+        let b_plus_v = (Arbi::one() << Digit::BITS) + Arbi::from(v);
+        let d = Arbi::from(d);
+        assert!(&b_plus_v * &d <= b_cubed_minus_1, "v = {}, d = {}", v, d);
+        assert!(
+            (&b_plus_v + Arbi::one()) * &d > b_cubed_minus_1,
+            "v = {}, d = {}",
+            v,
+            d
+        );
+    }
+
+    fn assert_div_3_by_2(u2: Digit, u1: Digit, u0: Digit, d: DDigit) {
+        let v =
+            Arbi::reciprocal_word_3by2((d >> Digit::BITS) as Digit, d as Digit);
+        assert_is_reciprocal_word_3by2(v, d);
+        let u = Arbi::from_digits(vec![u0, u1, u2], false);
+        let (q_actual, r_actual) = Arbi::div_3_by_2(u2, u1, u0, d, v);
+        assert!(r_actual < d, "{} {} {} {}", u2, u1, u0, d);
+        assert_eq!(
+            Arbi::from(q_actual) * Arbi::from(d) + Arbi::from(r_actual),
+            u,
+            "{} {} {} {}",
+            u2,
+            u1,
+            u0,
+            d
+        );
+        let (q, r) = u.divrem(&Arbi::from(d));
+        assert_eq!(q, q_actual);
+        assert_eq!(r, r_actual);
+    }
+
+    #[test]
+    fn reciprocal_word_3by2_extremes() {
+        let b_half = (B_HALF as DDigit) << Digit::BITS;
+        assert_eq!(Arbi::reciprocal_word_3by2(B_HALF, 0), Digit::MAX);
+        assert_eq!(Arbi::reciprocal_word_3by2(Digit::MAX, Digit::MAX), 0);
+        for d in [
+            b_half,
+            b_half + 1,
+            b_half + Digit::MAX as DDigit,
+            b_half + Digit::MAX as DDigit + 1,
+            DDigit::MAX - Digit::MAX as DDigit - 1,
+            DDigit::MAX - Digit::MAX as DDigit,
+            DDigit::MAX - 1,
+            DDigit::MAX,
+        ] {
+            assert_is_reciprocal_word_3by2(
+                Arbi::reciprocal_word_3by2(
+                    (d >> Digit::BITS) as Digit,
+                    d as Digit,
+                ),
+                d,
+            );
+        }
+    }
+
+    #[test]
+    fn div_3_by_2_extremes() {
+        let b_half = (B_HALF as DDigit) << Digit::BITS;
+        for d in [
+            b_half,
+            b_half + 1,
+            b_half + Digit::MAX as DDigit,
+            DDigit::MAX - Digit::MAX as DDigit,
+            DDigit::MAX - 1,
+            DDigit::MAX,
+        ] {
+            for high in [0, 1, d / 2, d - 2, d - 1] {
+                for u0 in [0, 1, Digit::MAX - 1, Digit::MAX, d as Digit] {
+                    assert_div_3_by_2(
+                        (high >> Digit::BITS) as Digit,
+                        high as Digit,
+                        u0,
+                        d,
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn div_3_by_2_smoke() {
+        let (mut rng, _) = get_seedable_rng();
+        let die = get_uniform_die(DDigit::MIN, DDigit::MAX);
+        let digit_die = get_uniform_die(Digit::MIN, Digit::MAX);
+        for i in 0..100000_u32 {
+            let mut d =
+                die.sample(&mut rng) | ((B_HALF as DDigit) << Digit::BITS);
+            if i % 8 == 0 {
+                d = (d >> Digit::BITS) << Digit::BITS;
+                if i % 16 == 0 {
+                    d |= Digit::MAX as DDigit;
+                }
+            }
+            let high = match i % 5 {
+                0 => d - 1 - (die.sample(&mut rng) % d) % 4,
+                _ => die.sample(&mut rng) % d,
+            };
+            let u0 = digit_die.sample(&mut rng);
+            assert_div_3_by_2(
+                (high >> Digit::BITS) as Digit,
+                high as Digit,
+                u0,
+                d,
+            );
         }
     }
 
