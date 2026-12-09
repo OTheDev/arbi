@@ -148,6 +148,7 @@ impl Arbi {
     /// /* Everything in this func is correct */
     #[cfg(target_pointer_width = "64")]
     #[inline]
+    #[allow(clippy::let_and_return)]
     pub(crate) const fn reciprocal_word(d: Digit) -> Digit {
         debug_assert!(d >> (Digit::BITS - 1) == 1);
         // (1) d_0 <- d mod 2
