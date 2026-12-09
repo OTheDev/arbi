@@ -114,55 +114,45 @@ pub(crate) fn s_cmp_aligned(a: &[Digit], b: &[Digit]) -> Ordering {
     Ordering::Equal
 }
 
-impl Arbi {
-    // Assumes x, y >= 0
-    pub(crate) fn cmp_abs(x: &Self, y: &Self) -> Ordering {
-        #[allow(clippy::comparison_chain)]
-        if x.size() > y.size() {
-            Ordering::Greater
-        } else if x.size() < y.size() {
-            Ordering::Less
-        } else {
-            for i in (0..x.size()).rev() {
-                if x.vec[i] > y.vec[i] {
-                    return Ordering::Greater;
-                } else if x.vec[i] < y.vec[i] {
-                    return Ordering::Less;
-                }
-            }
-            Ordering::Equal
+/// Compare two trimmed/normalized magnitudes represented by a and b (last
+/// digit of slice assumed / must be nonzero).
+#[inline(always)]
+fn s_cmp_magnitudes(a: &[Digit], b: &[Digit]) -> Ordering {
+    if a.len() != b.len() {
+        return a.len().cmp(&b.len());
+    }
+    for (x, y) in a.iter().rev().zip(b.iter().rev()) {
+        if x != y {
+            return x.cmp(y);
         }
+    }
+    Ordering::Equal
+}
+
+impl Arbi {
+    /// Compare |x| with |y|.
+    #[inline]
+    pub(crate) fn cmp_abs(x: &Self, y: &Self) -> Ordering {
+        s_cmp_magnitudes(&x.vec, &y.vec)
     }
 
     /// Return `Ordering::Less`, `Ordering::Equal`, or `Ordering::Greater`
     /// depending if x < y, x == y, or x > y.
+    #[inline]
     fn cmp_(x: &Self, y: &Self) -> Ordering {
-        #[allow(clippy::comparison_chain)]
-        if !x.is_negative() && y.is_negative() {
-            // x >= 0, y < 0
-            Ordering::Greater
-        } else if x.is_negative() && !y.is_negative() {
-            // x < 0, y >= 0
-            Ordering::Less
-        } else if x.is_negative() && y.is_negative() {
-            // x, y < 0
-            if x.size() > y.size() {
+        if x.neg != y.neg {
+            return if x.neg {
                 Ordering::Less
-            } else if x.size() < y.size() {
-                Ordering::Greater
             } else {
-                for i in (0..x.size()).rev() {
-                    if x.vec[i] < y.vec[i] {
-                        return Ordering::Greater;
-                    } else if x.vec[i] > y.vec[i] {
-                        return Ordering::Less;
-                    }
-                }
-                Ordering::Equal
-            }
+                Ordering::Greater
+            };
+        }
+        // Same sign
+        let ordering = s_cmp_magnitudes(&x.vec, &y.vec);
+        if x.neg {
+            ordering.reverse()
         } else {
-            // x, y >= 0
-            Self::cmp_abs(x, y)
+            ordering
         }
     }
 }
@@ -258,6 +248,52 @@ mod tests {
                 check(&a, &(&a << Digit::BITS));
                 check(&a, &(&a >> Digit::BITS));
                 check(&a, &random_arbi(digits * Digit::BITS as usize));
+            }
+        }
+    }
+
+    #[test]
+    fn cmp_agrees_with_sign_of_difference() {
+        use crate::util::test::{get_seedable_rng, random_arbi, Rng};
+
+        fn check(a: &Arbi, b: &Arbi) {
+            let diff = a - b;
+            let expected = if diff.is_zero() {
+                Ordering::Equal
+            } else if diff.is_negative() {
+                Ordering::Less
+            } else {
+                Ordering::Greater
+            };
+            assert_eq!(a.cmp(b), expected, "{} {}", a, b);
+            assert_eq!(b.cmp(a), expected.reverse(), "{} {}", b, a);
+            assert_eq!(Arbi::cmp_abs(a, b), a.abs_ref().cmp(&b.abs_ref()));
+        }
+
+        let (mut rng, _) = get_seedable_rng();
+        for digits in 0..=12_usize {
+            for _ in 0..200 {
+                let mut a = random_arbi(digits * Digit::BITS as usize);
+                let mut b = random_arbi(
+                    rng.gen_range(0..=digits + 1) * Digit::BITS as usize,
+                );
+                if rng.gen::<bool>() {
+                    a = -a;
+                }
+                if rng.gen::<bool>() {
+                    b = -b;
+                }
+                check(&a, &b);
+                check(&a, &a);
+                check(&a, &-&a);
+                if a.size() > 0 {
+                    let i = rng.gen_range(0..a.size());
+                    let mut c = a.clone();
+                    c.vec[i] ^= 1 << rng.gen_range(0..Digit::BITS);
+                    c.trim();
+                    check(&a, &c);
+                    check(&a, &-&c);
+                }
             }
         }
     }
