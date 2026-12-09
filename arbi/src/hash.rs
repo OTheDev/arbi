@@ -3,7 +3,7 @@ Copyright 2026 Owain Davies
 SPDX-License-Identifier: Apache-2.0 OR MIT
 */
 
-use crate::Arbi;
+use crate::{Arbi, DDigit, Digit};
 use core::hash::{Hash, Hasher};
 
 /// Two equal `Arbi` integers have equal hashes.
@@ -35,8 +35,25 @@ use core::hash::{Hash, Hasher};
 impl Hash for Arbi {
     fn hash<H: Hasher>(&self, state: &mut H) {
         // See Arbi::cmp_()
-        self.neg.hash(state);
-        self.vec.hash(state);
+        let header = (self.vec.len() << 1) | usize::from(self.neg);
+        match self.vec[..] {
+            [] => state.write_usize(header),
+            [digit] => {
+                // one digit case
+                // usize should never be wider than a Digit
+                let (header, digit) = (header as DDigit, digit as DDigit);
+                let both = if cfg!(target_endian = "little") {
+                    (digit << Digit::BITS) | header
+                } else {
+                    (header << Digit::BITS) | digit
+                };
+                both.hash(state);
+            }
+            _ => {
+                state.write_usize(header);
+                Digit::hash_slice(&self.vec, state);
+            }
+        }
     }
 }
 
@@ -59,6 +76,45 @@ mod tests {
     fn assert_eq_and_same_hash(x: &Arbi, y: &Arbi) {
         assert_eq!(x, y);
         assert_eq!(hash_of(x), hash_of(y), "{} hashed differently", x);
+    }
+
+    #[test]
+    fn unequal_values_have_unequal_hashes() {
+        fn assert_ne_and_different_hash(x: &Arbi, y: &Arbi) {
+            assert_ne!(x, y);
+            assert_ne!(hash_of(x), hash_of(y), "{} and {}", x, y);
+        }
+
+        let (mut rng, _) = get_seedable_rng();
+        for digits in 1..=5_usize {
+            for _ in 0..200 {
+                let bits = (digits - 1) * Digit::BITS as usize
+                    + rng.gen_range(1..=Digit::BITS as usize);
+                let mut x = random_arbi(bits);
+                if x.is_zero() {
+                    continue;
+                }
+                if rng.gen::<bool>() {
+                    x = -x;
+                }
+
+                assert_ne_and_different_hash(&x, &-&x);
+
+                let mut y = x.clone();
+                let i = rng.gen_range(0..y.size());
+                y.vec[i] ^= 1 << rng.gen_range(0..Digit::BITS);
+                y.trim();
+                assert_ne_and_different_hash(&x, &y);
+
+                assert_ne_and_different_hash(&x, &(&x << Digit::BITS));
+                let mut y = x.clone();
+                y.vec.pop();
+                y.trim();
+                assert_ne_and_different_hash(&x, &y);
+
+                assert_ne_and_different_hash(&x, &Arbi::zero());
+            }
+        }
     }
 
     #[test]
