@@ -83,7 +83,7 @@ pub(crate) fn s_divrem_basecase(q: &mut [Digit], a: &mut [Digit], b: &[Digit]) {
 
     let vp = b[n - 1] as DDigit;
     let vpp = b[n - 2] as DDigit;
-    // v <- RECIPROCAL_WORD(b_{n-1}) from Moller and Grandlund, "Improved
+    // v <- RECIPROCAL_WORD(b_{n-1}) from Moller and Granlund, "Improved
     // division by invariant integers".
     // v = (B^2 - 1) / d - B where d here is b[n - 1]
     let v = if m > 1 {
@@ -91,7 +91,9 @@ pub(crate) fn s_divrem_basecase(q: &mut [Digit], a: &mut [Digit], b: &[Digit]) {
         // algorithm, but is an optimization to minimize costly hardware
         // divisions in the loop in step (2) as div_2_by_1() uses no hardware
         // division. (We could remove v from this function.) m > 1 is an
-        // empirical choice, not mandated by this optimization path.
+        // empirical choice, not mandated by this optimization path. Also
+        // reasonable as reciprocal_word() itself costs a division, so it can
+        // only pay off with more than one quotient digit.
         Some(Arbi::reciprocal_word(b[n - 1]))
     } else {
         None
@@ -101,12 +103,15 @@ pub(crate) fn s_divrem_basecase(q: &mut [Digit], a: &mut [Digit], b: &[Digit]) {
     // Invariant: A < β^(j+1) B.
     for j in (0..m).rev() {
         // (3) q_j^* <- floor((a_{n+j} β + a_{n+j-1}) / b_{n-1})
+        // Both branches in the match below compute this (and its remainder).
+        // The first branch is cheaper and computes this if the conditions of
+        // DIV2BY1 are satisfied.
         let mut q_hat: DDigit;
         let mut r_hat: DDigit;
         match v {
             // (q, r) <- DIV2BY1(<u_1, u_0>, d, v) from Moller and Granlund
             // In: B/2 <= d < B, u_1 < d, v = (B^2 - 1) / d - B
-            // Here, d is b[n - 1], u_1 is a[j + n]
+            // Here, d is b[n-1], u_1 is a[n+j], u_0 is a[n+j-1]
             Some(v) if a[j + n] < b[n - 1] => {
                 let (q, r) =
                     Arbi::div_2_by_1(a[j + n], a[j + n - 1], b[n - 1], v);

@@ -18,14 +18,6 @@ use core::ops::{Div, DivAssign, Rem, RemAssign};
 const DIV_STACK_DIGITS: usize = 48;
 
 impl Arbi {
-    /// (Q, r) <- DIV_NBY1(U, d), Algorithm 7 of Moller and Granlund, "Improved
-    /// division by invariant integers". For d not normalized, k is such that
-    /// B/2 <= 2^k d < B and the algorithm is applied to 2^k U and 2^k d, with U
-    /// shifted in the main loop, as the paper suggests.
-    ///
-    /// Q is stored in q, which must have u.len() digits, if it is given. r is
-    /// returned. u must be nonempty and d nonzero.
-    ///
     /// (Q, r) <- DIV_NBY1(U, d) from Moller and Granlund, "Improved division by
     /// invariant integers".
     /// In: U = <u_{n-1} ... u_0>, B/2 <= d < B (i.e. d normalized)
@@ -42,16 +34,19 @@ impl Arbi {
     ///  transformation, while the resulting remainder has to be shifted k bits
     ///  right at the end. Shifting of U can be done on the fly in the main
     ///  loop."
+    ///
+    /// This function expects n >= 1, 0 < d < B, q.len() = n if q not `None`
+    /// (else Q not stored).
     fn div_n_by_1(mut q: Option<&mut [Digit]>, u: &[Digit], d: Digit) -> Digit {
         let n = u.len();
         let k = d.leading_zeros();
         let d = d << k;
         // (1) v <- RECIPROCAL_WORD(d)
         let v = Self::reciprocal_word(d);
-        // (2) r <- 0
         let mut r: Digit;
         if k == 0 {
             /* d normalized */
+            // (2) r <- 0
             r = 0;
             // (3) for j = n - 1, ..., 0
             for j in (0..n).rev() {
