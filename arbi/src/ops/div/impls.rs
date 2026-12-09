@@ -91,9 +91,10 @@ pub(crate) fn s_divrem_basecase(q: &mut [Digit], a: &mut [Digit], b: &[Digit]) {
         // algorithm, but is an optimization to minimize costly hardware
         // divisions in the loop in step (2) as div_2_by_1() uses no hardware
         // division. (We could remove v from this function.) m > 1 is an
-        // empirical choice, not mandated by this optimization path. Also
-        // reasonable as reciprocal_word() itself costs a division, so it can
-        // only pay off with more than one quotient digit.
+        // empirical choice, not mandated by this optimization path, made
+        // when reciprocal_word() itself cost a division on every target (it
+        // still does with 32-bit digits), so that it could only pay off with
+        // more than one quotient digit.
         Some(Arbi::reciprocal_word(b[n - 1]))
     } else {
         None
