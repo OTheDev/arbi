@@ -172,7 +172,7 @@ type SQDigit = i128;
 ///   result will need a capacity that will exceed `Vec`'s limits. In such
 ///   cases, the program will panic immediately, rather than allow it to run a
 ///   long computation that is guaranteed to exhaust memory.
-#[derive(Clone, Debug, Default)]
+#[derive(Debug, Default)]
 pub struct Arbi {
     /// Stores the magnitude of this integer, least significant digits first
     /// (base `Digit::MAX + 1`).
@@ -180,6 +180,22 @@ pub struct Arbi {
 
     /// `true` if and only if this integer is strictly negative.
     neg: bool,
+}
+
+const CLONE_SPARE_DIGITS: usize = 1;
+
+// Small optimization, not necessary for correctness
+/// The clone of an `Arbi` integer will have 1 spare `Digit` in capacity,
+/// except when the integer is zero, in which case no allocation occurs.
+impl Clone for Arbi {
+    fn clone(&self) -> Self {
+        if self.vec.is_empty() {
+            return Self::zero();
+        }
+        let mut vec = Vec::with_capacity(self.vec.len() + CLONE_SPARE_DIGITS);
+        vec.extend_from_slice(&self.vec);
+        Self { vec, neg: self.neg }
+    }
 }
 
 impl Arbi {
@@ -273,6 +289,63 @@ impl Arbi {
     pub(crate) fn swap_if_smaller_capacity(&mut self, other: &mut Self) {
         if other.vec.capacity() > self.vec.capacity() {
             core::mem::swap(self, other);
+        }
+    }
+}
+
+#[cfg(test)]
+mod clone_tests {
+    use crate::util::test::{get_seedable_rng, random_arbi, Rng};
+    use crate::{Arbi, Digit};
+
+    #[test]
+    fn clone_is_equal_and_has_spare_capacity() {
+        let (mut rng, _) = get_seedable_rng();
+        for digits in 1..=20_usize {
+            for _ in 0..50 {
+                let bits = (digits - 1) * Digit::BITS as usize
+                    + rng.gen_range(1..=Digit::BITS as usize);
+                let mut a = random_arbi(bits);
+                if a.is_zero() {
+                    continue;
+                }
+                if rng.gen::<bool>() {
+                    a = -a;
+                }
+                let c = a.clone();
+                assert_eq!(c, a);
+                assert_eq!(c.is_negative(), a.is_negative());
+                assert_eq!(c.size(), a.size());
+                assert!(c.capacity() > c.size());
+
+                // In-place addition or subtraction of an int should not need
+                // to reallocate
+                for negate in [false, true] {
+                    let b = if negate { -&a } else { a.clone() };
+                    let mut sum = a.clone();
+                    let capacity = sum.capacity();
+                    sum += &b;
+                    assert_eq!(sum, &a + &b);
+                    assert_eq!(sum.capacity(), capacity);
+
+                    let mut difference = a.clone();
+                    let capacity = difference.capacity();
+                    difference -= &b;
+                    assert_eq!(difference, &a - &b);
+                    assert_eq!(difference.capacity(), capacity);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn clone_of_zero_does_not_allocate() {
+        for zero in [Arbi::zero(), Arbi::with_capacity(100), Arbi::from(5) - 5]
+        {
+            let c = zero.clone();
+            assert_eq!(c, 0);
+            assert!(!c.is_negative());
+            assert_eq!(c.capacity(), 0);
         }
     }
 }
