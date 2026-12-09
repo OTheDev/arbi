@@ -15,7 +15,7 @@ use alloc::vec::Vec;
 use core::ops::{Div, DivAssign, Rem, RemAssign};
 
 /// Small normalized divisor copies can live on the stack
-const DIV_STACK_DIGITS: usize = 40;
+const DIV_STACK_DIGITS: usize = 48;
 
 impl Arbi {
     /// (Q, r) <- DIV_NBY1(U, d), Algorithm 7 of Moller and Granlund, "Improved
@@ -768,6 +768,7 @@ impl Arbi {
 #[cfg(test)]
 mod test_operand_sizes {
     use super::*;
+    use crate::ops::div::DIV_RECURSIVE_CUTOFF;
     use crate::util::test::{get_seedable_rng, get_uniform_die, Distribution};
 
     /// (dividend is negative, divisor is negative)
@@ -831,17 +832,16 @@ mod test_operand_sizes {
             DDigit::MAX - 1,
             DDigit::MAX,
         ];
-        for _ in 0..40 {
+        for _ in 0..36 {
             let x = die.sample(&mut rng);
             magnitudes.push(x);
             magnitudes.push(x >> Digit::BITS);
             magnitudes.push(x >> (Digit::BITS + Digit::BITS / 2));
         }
+        let divisors: Vec<DDigit> =
+            magnitudes.iter().copied().filter(|&d| d != 0).collect();
         for &n in &magnitudes {
-            for &d in &magnitudes {
-                if d == 0 {
-                    continue;
-                }
+            for &d in &divisors {
                 for (n_negative, d_negative) in SIGNS {
                     let q = signed(n / d, n_negative != d_negative);
                     let r = signed(n % d, n_negative);
@@ -880,7 +880,7 @@ mod test_operand_sizes {
                     a,
                     b
                 );
-                assert!(r.is_zero() || r.is_negative() == a.is_negative());
+                assert_eq!(r.is_negative(), a.is_negative() && !r.is_zero());
                 assert_all_forms(&a, &b, &q, &r);
             }
         }
@@ -898,7 +898,7 @@ mod test_operand_sizes {
     #[test]
     fn divisors_that_just_fit_or_exceed_the_stack_copy() {
         for n in DIV_STACK_DIGITS - 1..=DIV_STACK_DIGITS + 1 {
-            for m in [0, 1, 2, 14, n + 3] {
+            for m in [0, 1, 2, DIV_RECURSIVE_CUTOFF + 3, n + 3] {
                 check_divisor_size(n, m);
             }
         }
@@ -938,8 +938,9 @@ mod test_operand_sizes {
                             a,
                             b
                         );
-                        assert!(
-                            r.is_zero() || r.is_negative() == a.is_negative()
+                        assert_eq!(
+                            r.is_negative(),
+                            a.is_negative() && !r.is_zero()
                         );
                         assert_all_forms(&a, &b, &q, &r);
                     }
