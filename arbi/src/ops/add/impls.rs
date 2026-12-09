@@ -1,8 +1,3 @@
-/*
-Copyright 2025-2026 Owain Davies
-SPDX-License-Identifier: Apache-2.0 OR MIT
-*/
-
 use crate::comparisons::s_cmp_normalized;
 use crate::util::ArbiLikeView;
 use crate::Arbi;

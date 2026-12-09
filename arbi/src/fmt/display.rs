@@ -1,8 +1,3 @@
-/*
-Copyright 2024-2026 Owain Davies
-SPDX-License-Identifier: Apache-2.0 OR MIT
-*/
-
 use crate::{base::DEC, Arbi, DDigit, Digit, SDDigit};
 use core::fmt;
 

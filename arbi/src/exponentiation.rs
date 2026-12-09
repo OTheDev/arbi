@@ -1,8 +1,3 @@
-/*
-Copyright 2024-2026 Owain Davies
-SPDX-License-Identifier: Apache-2.0 OR MIT
-*/
-
 use crate::comparisons::s_size;
 use crate::ops::mul::impls::{s_mul_general, s_mul_gradeschool};
 use crate::ops::mul::square::{s_square, s_square_quadratic};

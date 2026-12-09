@@ -1,8 +1,3 @@
-/*
-Copyright 2025 Owain Davies
-SPDX-License-Identifier: Apache-2.0 OR MIT
-*/
-
 // Equivalent to 2.0f64.powi(n) or Java's Double.parseDouble("0x1p" + n) for
 // any n (i32).
 pub(crate) fn fpow2(n: i32) -> f64 {

@@ -1,8 +1,3 @@
-/*
-Copyright 2024-2025 Owain Davies
-SPDX-License-Identifier: Apache-2.0 OR MIT
-*/
-
 mod abs;
 mod abs_diff;
 mod count_ones;

@@ -1,8 +1,3 @@
-/*
-Copyright 2024-2026 Owain Davies
-SPDX-License-Identifier: Apache-2.0 OR MIT
-*/
-
 /* TODO: clean up, and move what we can to integration tests */
 
 use crate::ops::mul::impls::s_mul_gradeschool;

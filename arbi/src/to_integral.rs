@@ -1,8 +1,3 @@
-/*
-Copyright 2024-2026 Owain Davies
-SPDX-License-Identifier: Apache-2.0 OR MIT
-*/
-
 //! Convert an `Arbi` object to an integral type T.
 //!
 //! As with the C++20 Standard (7.3.8, p. 93):

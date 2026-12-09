@@ -1,8 +1,3 @@
-/*
-Copyright 2025 Owain Davies
-SPDX-License-Identifier: Apache-2.0 OR MIT
-*/
-
 use crate::macros::for_all_ints_with_metadata;
 use crate::Digit;
 use core::ops::Shr;

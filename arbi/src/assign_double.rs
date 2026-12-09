@@ -1,8 +1,3 @@
-/*
-Copyright 2024 Owain Davies
-SPDX-License-Identifier: Apache-2.0 OR MIT
-*/
-
 //! From C++20 (7.3.10, p. 93): "A prvalue of a floating-point type can be
 //! converted to a prvalue of an integer type. The conversion truncates; that
 //! is, the fractional part is discarded. The behavior is undefined if the

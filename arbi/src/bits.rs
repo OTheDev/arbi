@@ -1,8 +1,3 @@
-/*
-Copyright 2024-2025 Owain Davies
-SPDX-License-Identifier: Apache-2.0 OR MIT
-*/
-
 //! Functions to test, set, clear, and toggle a bit at a specified index.
 //!
 //! Operates on the two's complement representation of an integer, with sign

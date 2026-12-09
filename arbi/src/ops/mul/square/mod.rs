@@ -1,8 +1,3 @@
-/*
-Copyright 2025-2026 Owain Davies
-SPDX-License-Identifier: Apache-2.0 OR MIT
-*/
-
 use super::fft::s_square_fft;
 use super::impls::{
     s_add_muldigit_aligned, s_mul_digit, s_toomcook3_interpolate,

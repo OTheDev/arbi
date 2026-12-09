@@ -1,9 +1,4 @@
 /*
-Copyright 2026 Owain Davies
-SPDX-License-Identifier: Apache-2.0 OR MIT
-*/
-
-/*
 FFT Multiplication (Schonhage-Strassen Algorithm)
 --------------------------------------------------------------------------------
 This file is based on Brent and Zimmermann Section 2.3 (The Fourier Transform),

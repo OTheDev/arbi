@@ -1,8 +1,3 @@
-/*
-Copyright 2024 Owain Davies
-SPDX-License-Identifier: Apache-2.0 OR MIT
-*/
-
 //! <https://doc.rust-lang.org/reference/expressions/operator-expr.html#type-cast-expressions>
 //! Casting from a smaller integer to a larger integer (e.g. u8 -> u32) will
 //! - zero-extend if the source is unsigned

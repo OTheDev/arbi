@@ -1,8 +1,3 @@
-/*
-Copyright 2025 Owain Davies
-SPDX-License-Identifier: Apache-2.0 OR MIT
-*/
-
 #[allow(dead_code)]
 pub(crate) const fn max_digits<T>() -> usize {
     use crate::uints::div_ceil_usize;

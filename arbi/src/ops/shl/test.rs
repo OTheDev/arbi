@@ -1,8 +1,3 @@
-/*
-Copyright 2026 Owain Davies
-SPDX-License-Identifier: Apache-2.0 OR MIT
-*/
-
 use crate::ops::shl::impls::{s_ishl, s_shl};
 use crate::util::test::{get_seedable_rng, Rng};
 use crate::{Arbi, Digit};

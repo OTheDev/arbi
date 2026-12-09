@@ -1,8 +1,3 @@
-/*
-Copyright 2025-2026 Owain Davies
-SPDX-License-Identifier: Apache-2.0 OR MIT
-*/
-
 use crate::ops::add::impls::s_iadd_digit;
 use crate::DDigit;
 use crate::Digit;

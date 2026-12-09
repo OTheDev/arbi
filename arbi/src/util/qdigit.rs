@@ -1,8 +1,3 @@
-/*
-Copyright 2025-2026 Owain Davies
-SPDX-License-Identifier: Apache-2.0 OR MIT
-*/
-
 use crate::comparisons_integral::CompareWith;
 use crate::uints::UnsignedUtilities;
 use crate::{Arbi, Digit};

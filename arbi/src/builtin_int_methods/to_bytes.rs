@@ -1,8 +1,3 @@
-/*
-Copyright 2024-2025 Owain Davies
-SPDX-License-Identifier: Apache-2.0 OR MIT
-*/
-
 /* TODO IMPORTANT: need to document differences between primitive and Arbi type behavior.
  * excess bytes are ignored (if we include commented code). */
 

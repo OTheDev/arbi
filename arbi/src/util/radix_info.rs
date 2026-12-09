@@ -1,8 +1,3 @@
-/*
-Copyright 2025-2026 Owain Davies
-SPDX-License-Identifier: Apache-2.0 OR MIT
-*/
-
 use crate::util::mul::{u128_impl, usize_impl};
 use crate::{Arbi, BitCount, DDigit, Digit};
 

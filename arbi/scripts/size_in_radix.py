@@ -1,10 +1,3 @@
-###############################################################################
-# Copyright 2025 Owain Davies
-# SPDX-License-Identifier: Apache-2.0 OR MIT
-#
-# This file is part of "arbi", an Arbitrary Precision Integer library for Rust.
-###############################################################################
-
 from decimal import getcontext, Decimal, ROUND_CEILING
 
 # Some high enough precision :)
