@@ -1,8 +1,3 @@
-/*
-Copyright 2024-2026 Owain Davies
-SPDX-License-Identifier: Apache-2.0 OR MIT
-*/
-
 // See https://docs.rs/rand/0.8.5/rand/distributions/uniform/index.html#extending-uniform-to-support-a-custom-type
 
 use crate::{Arbi, RandomArbi};

@@ -1,8 +1,3 @@
-/*
-Copyright 2024 Owain Davies
-SPDX-License-Identifier: Apache-2.0 OR MIT
-*/
-
 //! Utility to determine if a primitive integral type is signed or unsigned.
 
 macro_rules! impl_is_signed {

@@ -1,8 +1,3 @@
-/*
-Copyright 2024-2026 Owain Davies
-SPDX-License-Identifier: Apache-2.0 OR MIT
-*/
-
 #![doc = include_str!("../README.md")]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![forbid(unsafe_code)]

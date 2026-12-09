@@ -1,8 +1,3 @@
-/*
-Copyright 2025 Owain Davies
-SPDX-License-Identifier: Apache-2.0 OR MIT
-*/
-
 use arbi::Arbi;
 
 // Prints the first value in the Fibonacci sequence >= 2**16384.

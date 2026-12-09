@@ -1,8 +1,3 @@
-/*
-Copyright 2025-2026 Owain Davies
-SPDX-License-Identifier: Apache-2.0 OR MIT
-*/
-
 use crate::comparisons::s_cmp_aligned;
 use crate::ops::add::impls::{
     s_dec, s_iadd, s_iadd_aligned, s_iadd_digit, s_isub, s_isub_aligned,

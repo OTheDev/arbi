@@ -1,8 +1,3 @@
-/*
-Copyright 2024 Owain Davies
-SPDX-License-Identifier: Apache-2.0 OR MIT
-*/
-
 //! Comparisons with integral types
 //!
 //! Efficient comparison between `Arbi`s and any standard integral type, with no

@@ -1,8 +1,3 @@
-/*
-Copyright 2024-2025 Owain Davies
-SPDX-License-Identifier: Apache-2.0 OR MIT
-*/
-
 use crate::macros::for_all_ints;
 use crate::{Arbi, BitCount, Digit};
 use core::ops::{Shl, ShlAssign};

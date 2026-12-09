@@ -1,8 +1,3 @@
-/*
-Copyright 2024-2026 Owain Davies
-SPDX-License-Identifier: Apache-2.0 OR MIT
-*/
-
 use crate::ops::div::divrem_scratch_size;
 use crate::ops::div::impls::s_divrem;
 use crate::ops::shl::impls::s_shl;

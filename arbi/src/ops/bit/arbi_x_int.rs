@@ -1,9 +1,4 @@
 /*
-Copyright 2025 Owain Davies
-SPDX-License-Identifier: Apache-2.0 OR MIT
-*/
-
-/*
 Let ⊕ denote any one of &, |, ^. Let a denote an (owned) arbitary Arbi and i an
 arbitrary primitive integer. Let a' denote the result (an Arbi). Here, "inplace"
 means memory allocation need not occur if there's already enough capacity in a.

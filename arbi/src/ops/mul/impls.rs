@@ -1,8 +1,3 @@
-/*
-Copyright 2025-2026 Owain Davies
-SPDX-License-Identifier: Apache-2.0 OR MIT
-*/
-
 use super::square::s_square;
 use crate::comparisons::s_cmp;
 use crate::ops::add::impls::{

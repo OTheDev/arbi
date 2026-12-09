@@ -1,8 +1,3 @@
-/*
-Copyright 2025 Owain Davies
-SPDX-License-Identifier: Apache-2.0 OR MIT
-*/
-
 // ($($int:ty),*) => {}
 macro_rules! for_all_ints {
     ($macro:ident) => {

@@ -1,8 +1,3 @@
-/*
-Copyright 2024-2025 Owain Davies
-SPDX-License-Identifier: Apache-2.0 OR MIT
-*/
-
 //! Defines a type used by [`Arbi::from_str_base()`] and
 //! [`Arbi::to_string_base()`] for converting between strings and `Arbi`
 //! integers.
