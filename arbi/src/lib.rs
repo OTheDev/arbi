@@ -44,6 +44,7 @@ mod macros;
 mod negate;
 mod new;
 mod ops;
+mod powmod;
 mod random;
 mod right_shift;
 mod sign;

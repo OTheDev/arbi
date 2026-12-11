@@ -1,4 +1,4 @@
-mod add;
+pub(crate) mod add;
 mod bit;
 pub(crate) mod div;
 pub(crate) mod mul;

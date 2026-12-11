@@ -51,7 +51,11 @@ impl Arbi {
     ///
     /// This function expects n >= 1, 0 < d < B, q.len() = n if q not `None`
     /// (else Q not stored).
-    fn div_n_by_1(mut q: Option<&mut [Digit]>, u: &[Digit], d: Digit) -> Digit {
+    pub(crate) fn div_n_by_1(
+        mut q: Option<&mut [Digit]>,
+        u: &[Digit],
+        d: Digit,
+    ) -> Digit {
         let n = u.len();
         let k = d.leading_zeros();
         let d = d << k;
@@ -139,8 +143,6 @@ impl Arbi {
     /// Mathematically:
     ///     v = floor((B^2 - 1) / d) - B
     ///     B = 2^Digit::BITS
-    ///
-    /// /* Everything in this func is correct */
     #[cfg(target_pointer_width = "64")]
     #[inline]
     #[allow(clippy::let_and_return)]
