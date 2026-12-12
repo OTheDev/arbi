@@ -199,7 +199,8 @@ pub(crate) fn s_add_aligned_carry(
 
 /* Low-Level Subtraction Routines */
 
-fn usubb(r: &mut Digit, a: Digit, b: Digit, borrow: &mut bool) {
+#[inline(always)]
+pub(crate) fn usubb(r: &mut Digit, a: Digit, b: Digit, borrow: &mut bool) {
     /* Original */
     // let tmp = a.wrapping_sub(b);
     // *r = tmp.wrapping_sub(*borrow as Digit);

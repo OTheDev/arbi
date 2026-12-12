@@ -1,4 +1,6 @@
+use crate::ops::add::impls::usubb;
 use crate::{Arbi, DDigit, Digit};
+use alloc::vec::Vec;
 
 impl Arbi {
     /// Return the greatest common divisor of `self` and `other`.
@@ -7,16 +9,106 @@ impl Arbi {
     /// are zero, in which case this function returns zero. That is, we define
     /// \\( \text{gcd}(0,0) \equiv 0 \\).
     pub fn gcd_ref(&self, other: &Self) -> Self {
-        // We have a choice between Binary GCD and Knuth Algorithm L (Lehmer).
-        // Preliminary benchmarks show that Binary GCD outperforms L, sometimes
-        // by a factor of 3-4. However, when one input is very small and the
-        // other large, algorithm L might outperform the other. In the future,
-        // it might be useful to choose the algorithm based on input sizes.
-        self.gcd_ref_b_optimized(other)
+        if self.is_zero() {
+            return other.abs_ref();
+        }
+        if other.is_zero() {
+            return self.abs_ref();
+        }
+        if self.size() <= 2 || other.size() <= 2 {
+            return Self::gcd_small(self, other);
+        }
+        Self::gcd_double_digit(self.abs_ref(), other.abs_ref())
     }
 }
 
+/// Binary GCD for two positive primitive unsigned integers.
+///
+/// See Algorithm 1.18 BinaryGcd from MCA Section 1.6.1. Its a, b, t are v, u,
+/// 2^k here. Each of the first three loops of 1.18 are implemented as single
+/// shifts here.
+macro_rules! define_gcd_binary_primitive {
+    ($name:ident, $t:ty) => {
+        #[inline]
+        fn $name(mut u: $t, mut v: $t) -> $t {
+            debug_assert!(u != 0 && v != 0);
+            // "t <- 1", "while a mod 2 = b mod 2 = 0 do (t, a, b) <- (2t, a/2,
+            // b/2)". 2^k the largest power of two dividing both u, v.
+            let k = (u | v).trailing_zeros();
+            // "while a mod 2 = 0 do a <- a/2", "while b mod 2 = 0 do b <- b/2".
+            // Removes 2^k factor.
+            u >>= u.trailing_zeros();
+            v >>= v.trailing_zeros();
+            // "now a and b are both odd"
+            while u != v {
+                // "(a, b) <- (|a - b|, min(a, b))"
+                let difference = u.abs_diff(v);
+                u = u.min(v);
+                // "a <- a/2^nu(a)", where "nu(a) is the 2-valuation of a"
+                v = difference >> difference.trailing_zeros();
+            }
+            // "return ta"
+            u << k
+        }
+    };
+}
+
+define_gcd_binary_primitive!(gcd_binary_digit, Digit);
+
+/// Binary GCD of two nonzero double-digit integers.
+///
+/// Algorithm 1.18 BinaryGcd of MCA, as in `define_gcd_binary_primitive`
+fn gcd_binary_ddigit(mut u: DDigit, mut v: DDigit) -> DDigit {
+    debug_assert!(u != 0 && v != 0);
+    let k = (u | v).trailing_zeros();
+    u >>= u.trailing_zeros();
+    v >>= v.trailing_zeros();
+    // Invariant: u and v are odd.
+    while (u | v) > Digit::MAX as DDigit {
+        if u == v {
+            return u << k;
+        }
+        let difference = u.abs_diff(v);
+        u = u.min(v);
+        v = difference >> difference.trailing_zeros();
+    }
+    (gcd_binary_digit(u as Digit, v as Digit) as DDigit) << k
+}
+
 impl Arbi {
+    /// Magnitude of an `Arbi` integer with at most two digits.
+    #[inline]
+    fn magnitude_as_ddigit(&self) -> DDigit {
+        match self.vec[..] {
+            [] => 0,
+            [lo] => lo as DDigit,
+            [lo, hi] => ((hi as DDigit) << Digit::BITS) | (lo as DDigit),
+            _ => unreachable!("more than two digits"),
+        }
+    }
+
+    /// gcd(a, b) for a, b != 0, where at least one of a, b has at most 2
+    /// digits.
+    fn gcd_small(a: &Self, b: &Self) -> Self {
+        let (small, large) = if a.size() <= b.size() { (a, b) } else { (b, a) };
+        debug_assert!(!small.is_zero() && small.size() <= 2);
+        let v = small.magnitude_as_ddigit();
+        let u = if large.size() <= 2 {
+            large.magnitude_as_ddigit()
+        } else {
+            // Euclidean GCD identity: gcd(u, v) = gcd(v, u mod v).
+            // |u mod v| < v ==> at most 2 digits.
+            let r = (large % small).magnitude_as_ddigit();
+            if r == 0 {
+                return small.abs_ref();
+            }
+            r
+        };
+        Arbi::from(gcd_binary_ddigit(u, v))
+    }
+
+    /// Binary GCD on multi-digit integers.
+    #[allow(dead_code)]
     pub(crate) fn gcd_ref_b_optimized(&self, other: &Self) -> Self {
         if self.is_zero() {
             return other.abs_ref();
@@ -24,6 +116,10 @@ impl Arbi {
         if other.is_zero() {
             return self.abs_ref();
         }
+        if self.size() <= 2 || other.size() <= 2 {
+            return Self::gcd_small(self, other);
+        }
+
         let mut u = self.abs_ref();
         let mut v = other.abs_ref();
 
@@ -34,6 +130,13 @@ impl Arbi {
         u >>= uz;
         v >>= vz;
         loop {
+            if u.size() <= 2 && v.size() <= 2 {
+                let g = gcd_binary_ddigit(
+                    u.magnitude_as_ddigit(),
+                    v.magnitude_as_ddigit(),
+                );
+                return Arbi::from(g) << k;
+            }
             if u > v {
                 core::mem::swap(&mut u, &mut v);
             }
@@ -42,6 +145,397 @@ impl Arbi {
                 return u << k;
             }
             v >>= v.trailing_zeros().unwrap_or(0);
+        }
+    }
+}
+
+/// Magnitudes of the elements of a matrix obtained via Euclid's algorithm on
+/// two integers. The matrix is
+///
+/// ```text
+/// [  t  -u ]
+/// [ -v   w ]
+/// ```
+///
+/// or the negative of that if `negated`. Determinant either 1 or -1.
+struct Cofactors {
+    t: Digit,
+    u: Digit,
+    v: Digit,
+    w: Digit,
+    /// After k steps of Algorithm 1.20 ExtendedGcd of MCA, true iff k is odd.
+    negated: bool,
+}
+
+/// Parts of Euclid's algo on single `Digit`s, `a >= b`, terminating prior to
+/// first rem less than `2^(Digit::BITS / 2)`.
+///
+/// Adapted from Algorithm 1.20 ExtendedGcd from MCA Section 1.6.2. We only
+/// compute magnitudes of cofactors and stop early.
+///
+/// Returns, after `k >= 1` steps, the magnitudes of `[u, v; w, x]` (as the
+/// matrix `[t, u; v, w]` of `half_bezout()`), `a`, `b`, and `k`.
+/// `None` if no step taken.
+#[inline(always)]
+fn euclid_digit(
+    a0: Digit,
+    b0: Digit,
+) -> Option<(Cofactors, Digit, Digit, u32)> {
+    const HALF: Digit = 1 << (Digit::BITS / 2);
+    debug_assert!(a0 >= b0);
+    if b0 < HALF {
+        return None;
+    }
+    // After k steps, "a = u a0 + v b0, and b = w a0 + x b0", and by induction,
+    //
+    // [1]  [u, v; w, x] = (-1)^k [|u|, -|v|; -|w|, |x|],
+    // [2]  a |x| + b |v| = a0,    a |w| + b |u| = b0.
+    //
+    // Below, u, v, w, x hold magnitudes.
+    let (mut a, mut b) = (a0, b0);
+    // "(u, w) <- (1, 0)"
+    let (mut u, mut w): (Digit, Digit) = (1, 0);
+    // "(v, x) <- (0, 1)"
+    let (mut v, mut x): (Digit, Digit) = (0, 1);
+    let mut k = 0;
+    loop {
+        // "(q, r) <- DivRem(a, b)"
+        let (q, r) = (a / b, a % b);
+        // Instead of "while b != 0".
+        if r < HALF {
+            break;
+        }
+        // "(a, b) <- (b, r)"
+        (a, b) = (b, r);
+        // "(u, w) <- (w, u - qw)", "(v, x) <- (x, v - qx)". By (1), u, w
+        // opposite signs, so do v and x (i.e. magnitudes add). By (2), no
+        // overflow.
+        (u, w) = (w, u + q * w);
+        (v, x) = (x, v + q * x);
+        k += 1;
+    }
+    if k == 0 {
+        None
+    } else {
+        Some((
+            Cofactors {
+                t: u,
+                u: v,
+                v: w,
+                w: x,
+                // By (1)
+                negated: k % 2 == 1,
+            },
+            a,
+            b,
+            k,
+        ))
+    }
+}
+
+/// From MCA Section 1.6.1, the "subroutine HalfBezout takes as input two 2-word
+/// integers, performs Euclid's algorithm until the smallest remainder fits in
+/// one word, and returns the corresponding matrix [t, u; v, w]".
+///
+/// Instead, Euclid run 2 times on single digits using euclid_digit(). In
+/// section 1.6.3 "The cofactor-matrix returned by the HalfBezout subroutine
+/// will then reduce the input size to about 3n/4. A second call with the
+/// remaining two most significant 'big words' of the new remainders will
+/// reduce their size to half the input size".
+///
+/// The 2 calls are combined as in Algorithm 1.22 HalfBinaryGcd of MCA Section
+/// 1.6.3: a first call gives a matrix R (step 5), applied to the inputs (step
+/// 6). A second call gives S (step 13). S times R is returned (step 14), or R
+/// alone if there is no second matrix (compare step 9). Here R is M1, S is M2.
+///
+/// Magnitudes of elements returned. Per row, elements have opposite signs
+/// (or one element is zero).
+#[inline]
+fn half_bezout(a: DDigit, b: DDigit) -> Option<Cofactors> {
+    debug_assert!(a >= b);
+    debug_assert!(a.leading_zeros() == 0);
+    let (a_hi, a_lo) = ((a >> Digit::BITS) as Digit, a as Digit);
+    let (b_hi, b_lo) = ((b >> Digit::BITS) as Digit, b as Digit);
+
+    // Call 1 on MSDs of a, b, outputting M1.
+    let (mut m1, r_top, r_bot, k) = euclid_digit(a_hi, b_hi)?;
+
+    // Apply M1 to (a, b). With B = 2^(Digit::BITS), a row [x, y] of M1, for
+    // which x a_hi + y b_hi = r, gives
+    //
+    //      x a + y b = r B + (x a_lo + y b_lo)
+    //                = r B + (-1)^j (|x| a_lo - |y| b_lo)
+    //
+    // by (1) in euclid_digit(), with j = k for the first row and j = k + 1
+    // for the second. The second term is less than B^(3/2) in magnitude and r
+    // is at least B^(1/2), so this is positive. It is less than B^2 as for the
+    // row [0, 1] (j = 1) it is b, and otherwise r < B / 2, and B^2 / 2 +
+    // B^(3/2) <= B^2. The same bounds hold for intermediate sum later.
+    let combine = |r: Digit, x: Digit, y: Digit, j: u32| -> DDigit {
+        let high = (r as DDigit) << Digit::BITS;
+        let xa = x as DDigit * a_lo as DDigit;
+        let yb = y as DDigit * b_lo as DDigit;
+        if j % 2 == 0 {
+            high + xa - yb
+        } else {
+            high + yb - xa
+        }
+    };
+    let mut a1 = combine(r_top, m1.t, m1.u, k);
+    let mut b1 = combine(r_bot, m1.v, m1.w, k + 1);
+    if a1 < b1 {
+        core::mem::swap(&mut a1, &mut b1);
+        core::mem::swap(&mut m1.t, &mut m1.v);
+        core::mem::swap(&mut m1.u, &mut m1.w);
+        // Rows exchanged: [t, -u; -v, w] becomes -[v, -w; -t, u].
+        m1.negated = !m1.negated;
+    }
+
+    // Call 2 on MSDs of a1, b1 (aligned b1), outputting M2. Return M1 if no
+    // steps taken.
+    let shift = a1.leading_zeros();
+    let a1_hi = ((a1 << shift) >> Digit::BITS) as Digit;
+    let b1_hi = ((b1 << shift) >> Digit::BITS) as Digit;
+    let m2 = match euclid_digit(a1_hi, b1_hi) {
+        Some((m2, _, _, _)) => m2,
+        None => return Some(m1),
+    };
+
+    // M2 M1
+    let entry = |x: Digit, p: Digit, y: Digit, q: Digit| x * p + y * q;
+    Some(Cofactors {
+        t: entry(m2.t, m1.t, m2.u, m1.v),
+        u: entry(m2.t, m1.u, m2.u, m1.w),
+        v: entry(m2.v, m1.t, m2.w, m1.v),
+        w: entry(m2.v, m1.u, m2.w, m1.w),
+        // [+, -; -, +] times [+, -; -, +] is [+, -; -, +].
+        negated: m2.negated != m1.negated,
+    })
+}
+
+/// Return bits of x corresponding to positions of the 2 * Digit::BITS most
+/// significant bits of that integer. For the arguments "a_{n-1} β + a_{n-2}",
+/// "b_{n-1} β + b_{n-2}" of HalfBezout in Algorithm 1.17 DoubleDigitGcd of MCA.
+///
+/// n >= 3 the number of digits of an integer with MSD having shift leading
+/// zero bits.
+#[inline]
+fn leading_double_digit(x: &[Digit], n: usize, shift: u32) -> DDigit {
+    debug_assert!(n >= 3 && x.len() <= n);
+    let digit = |i: usize| x.get(i).copied().unwrap_or(0) as DDigit;
+    let top = (digit(n - 1) << Digit::BITS) | digit(n - 2);
+    if shift == 0 {
+        top
+    } else {
+        (top << shift) | (digit(n - 3) >> (Digit::BITS - shift))
+    }
+}
+
+/// The pair "|ta + ub|, |va + wb|" of Algorithm 1.17 DoubleDigitGcd of MCA,
+/// for the (signed) matrix of `c`, put in `x`, `y` (normalized).
+///
+/// Requires `a.len() >= b.len()`.
+///
+/// `c.negated` is only used to choose which product is subtracted from which
+/// in each row. Result still right if the difference comes out negative, but
+/// that requires another pass over the digits.
+fn linear_combinations(
+    x: &mut Vec<Digit>,
+    y: &mut Vec<Digit>,
+    a: &[Digit],
+    b: &[Digit],
+    c: &Cofactors,
+) {
+    if c.negated {
+        linear_combinations_impl(x, y, a, b, c, false)
+    } else {
+        linear_combinations_impl(x, y, a, b, c, true)
+    }
+}
+
+#[inline(always)]
+fn linear_combinations_impl(
+    x: &mut Vec<Digit>,
+    y: &mut Vec<Digit>,
+    a: &[Digit],
+    b: &[Digit],
+    c: &Cofactors,
+    positive: bool,
+) {
+    debug_assert!(a.len() >= b.len());
+    let (n, m) = (a.len(), b.len());
+    let (t, u) = (c.t as DDigit, c.u as DDigit);
+    let (v, w) = (c.v as DDigit, c.w as DDigit);
+
+    // Each of t a and u b have at most n + 1 digits
+    // ==> Difference fits in n + 1 digits (+ a sign).
+    // Similarly for v a, w b.
+    x.resize(n + 1, 0);
+    y.resize(n + 1, 0);
+
+    // Carries for 4 products, borrows for 2 subtractions
+    let (mut ta_carry, mut ub_carry): (Digit, Digit) = (0, 0);
+    let (mut va_carry, mut wb_carry): (Digit, Digit) = (0, 0);
+    let (mut x_borrow, mut y_borrow) = (false, false);
+
+    macro_rules! subtract_digits {
+        ($x_i:expr, $y_i:expr, $ta:expr, $ub:expr, $va:expr, $wb:expr) => {{
+            let (x_minuend, x_subtrahend, y_minuend, y_subtrahend) = if positive
+            {
+                ($ta, $ub, $wb, $va)
+            } else {
+                ($ub, $ta, $va, $wb)
+            };
+            usubb(&mut $x_i, x_minuend, x_subtrahend, &mut x_borrow);
+            usubb(&mut $y_i, y_minuend, y_subtrahend, &mut y_borrow);
+        }};
+    }
+
+    // Digits both a, b have
+    let common = x[..m]
+        .iter_mut()
+        .zip(y[..m].iter_mut())
+        .zip(a[..m].iter().zip(b.iter()));
+    for ((x_i, y_i), (&a_i, &b_i)) in common {
+        let (a_i, b_i) = (a_i as DDigit, b_i as DDigit);
+
+        // Digit * Digit + Digit does not overflow a DDigit.
+        let ta = t * a_i + ta_carry as DDigit;
+        let ub = u * b_i + ub_carry as DDigit;
+        let va = v * a_i + va_carry as DDigit;
+        let wb = w * b_i + wb_carry as DDigit;
+
+        subtract_digits!(
+            *x_i,
+            *y_i,
+            ta as Digit,
+            ub as Digit,
+            va as Digit,
+            wb as Digit
+        );
+
+        ta_carry = (ta >> Digit::BITS) as Digit;
+        ub_carry = (ub >> Digit::BITS) as Digit;
+        va_carry = (va >> Digit::BITS) as Digit;
+        wb_carry = (wb >> Digit::BITS) as Digit;
+    }
+    // Digits only a has, digits of b are zero ==> of u b and w b, only
+    // carries remain.
+    let rest = x[m..n]
+        .iter_mut()
+        .zip(y[m..n].iter_mut())
+        .zip(a[m..].iter());
+    for ((x_i, y_i), &a_i) in rest {
+        let a_i = a_i as DDigit;
+        let ta = t * a_i + ta_carry as DDigit;
+        let va = v * a_i + va_carry as DDigit;
+
+        subtract_digits!(
+            *x_i,
+            *y_i,
+            ta as Digit,
+            ub_carry,
+            va as Digit,
+            wb_carry
+        );
+
+        ta_carry = (ta >> Digit::BITS) as Digit;
+        va_carry = (va >> Digit::BITS) as Digit;
+        ub_carry = 0;
+        wb_carry = 0;
+    }
+    subtract_digits!(x[n], y[n], ta_carry, ub_carry, va_carry, wb_carry);
+
+    fn negate(z: &mut [Digit]) {
+        let mut carry = true;
+        for digit in z.iter_mut() {
+            let (d, c) = (!*digit).overflowing_add(carry as Digit);
+            *digit = d;
+            carry = c;
+        }
+    }
+
+    if x_borrow {
+        negate(x);
+    }
+    if y_borrow {
+        negate(y);
+    }
+
+    while x.last() == Some(&0) {
+        x.pop();
+    }
+    while y.last() == Some(&0) {
+        y.pop();
+    }
+}
+
+impl Arbi {
+    /// gcd(a, b) for a, b > 0 based on Algorithm 1.17 DoubleDigitGcd of MCA,
+    /// Section 1.6.1. Implemented as a loop, instead of as a recursion.
+    fn gcd_double_digit(mut a: Self, mut b: Self) -> Self {
+        use crate::comparisons::s_cmp_normalized;
+        use core::cmp::Ordering;
+
+        debug_assert!(!a.is_zero() && !a.is_negative());
+        debug_assert!(!b.is_zero() && !b.is_negative());
+        if a < b {
+            core::mem::swap(&mut a, &mut b);
+        }
+
+        // For |ta + ub|, |va + wb|.
+        let mut x: Vec<Digit> = Vec::with_capacity(a.size() + 1);
+        let mut y: Vec<Digit> = Vec::with_capacity(a.size() + 1);
+
+        loop {
+            // True: a >= b >= 0, a > 0.
+
+            // "if b = 0 then return a"
+            if b.is_zero() {
+                return a;
+            }
+            let n = a.size();
+            // In place of "if m < 2 then return BasecaseGcd(a, b)": the lines
+            // below need n >= 3. BasecaseGcd is Algorithm 1.18 BinaryGcd here.
+            if n <= 2 {
+                let g = gcd_binary_ddigit(
+                    a.magnitude_as_ddigit(),
+                    b.magnitude_as_ddigit(),
+                );
+                a.vec.clear();
+                a.vec.push(g as Digit);
+                if (g >> Digit::BITS) != 0 {
+                    a.vec.push((g >> Digit::BITS) as Digit);
+                }
+                return a;
+            }
+
+            // "(t, u, v, w) <- HalfBezout(a_{n-1} β + a_{n-2}, b_{n-1} β
+            // + b_{n-2})"
+            let shift = a.vec[n - 1].leading_zeros();
+            let a_hat = leading_double_digit(&a.vec, n, shift);
+            let b_hat = leading_double_digit(&b.vec, n, shift);
+
+            let mut replaced = false;
+            if let Some(cofactors) = half_bezout(a_hat, b_hat) {
+                // "return DoubleDigitGcd(|ta + ub|, |va + wb|)"
+                linear_combinations(&mut x, &mut y, &a.vec, &b.vec, &cofactors);
+                if s_cmp_normalized(&x, &y) == Ordering::Less {
+                    core::mem::swap(&mut x, &mut y);
+                }
+                // x >= y
+                if s_cmp_normalized(&x, &a.vec) == Ordering::Less {
+                    core::mem::swap(&mut a.vec, &mut x);
+                    core::mem::swap(&mut b.vec, &mut y);
+                    replaced = true;
+                }
+            }
+            if !replaced {
+                // "if a < b or n > m then return DoubleDigitGcd(b, a mod b)"
+                // (a, b) <- (b, a mod b)
+                let r = &a % &b;
+                a = core::mem::replace(&mut b, r);
+            }
         }
     }
 
@@ -252,7 +746,9 @@ impl Arbi {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::util::test::{get_seedable_rng, get_uniform_die, Distribution};
+    use crate::util::test::{
+        get_seedable_rng, get_uniform_die, random_arbi, Distribution, Rng,
+    };
     #[cfg(not(target_pointer_width = "64"))]
     use crate::SQDigit;
     use crate::{SDDigit, SDigit};
@@ -278,6 +774,286 @@ mod tests {
             -x
         } else {
             x
+        }
+    }
+
+    #[test]
+    fn multi_digit() {
+        use crate::util::test::{random_arbi, Rng};
+
+        let (mut rng, _) = get_seedable_rng();
+        let bits = Digit::BITS as usize;
+        for a_digits in 0..=6_usize {
+            for b_digits in 0..=6_usize {
+                for g_digits in 0..=3_usize {
+                    for _ in 0..12 {
+                        let g = random_arbi(rng.gen_range(0..=g_digits * bits))
+                            << rng.gen_range(0..70_u32);
+                        let mut a =
+                            random_arbi(rng.gen_range(0..=a_digits * bits))
+                                * &g;
+                        let mut b =
+                            random_arbi(rng.gen_range(0..=b_digits * bits))
+                                * &g;
+                        if rng.gen::<bool>() {
+                            a = -a;
+                        }
+                        if rng.gen::<bool>() {
+                            b = -b;
+                        }
+
+                        let d = a.gcd_ref(&b);
+                        assert_eq!(d, b.gcd_ref(&a));
+                        assert_eq!(d, a.gcd_ref_l(&b), "gcd({}, {})", a, b);
+                        assert_eq!(d, a.gcd_ref_b(&b), "gcd({}, {})", a, b);
+                        assert!(!d.is_negative());
+                        if a.is_zero() && b.is_zero() {
+                            assert!(d.is_zero());
+                            continue;
+                        }
+                        assert!((&a % &d).is_zero());
+                        assert!((&b % &d).is_zero());
+                        if !g.is_zero() {
+                            assert!((&d % &g).is_zero());
+                        }
+                        assert_eq!((&a / &d).gcd_ref(&(&b / &d)), 1);
+                    }
+                }
+            }
+        }
+    }
+
+    ///`|x a - y b|`
+    fn abs_combination(x: Digit, a: &Arbi, y: Digit, b: &Arbi) -> Arbi {
+        (Arbi::from(x) * a - Arbi::from(y) * b).abs()
+    }
+
+    fn arbi_from_ddigit(x: DDigit) -> Arbi {
+        Arbi::from(x)
+    }
+
+    #[test]
+    fn euclid_digit_properties() {
+        const HALF: Digit = 1 << (Digit::BITS / 2);
+        let (mut rng, _) = get_seedable_rng();
+        let die = get_uniform_die(Digit::MIN, Digit::MAX);
+        let mut some = 0;
+        for i in 0..20000_u32 {
+            let a = die.sample(&mut rng) | (1 << (Digit::BITS - 1));
+            let b = (die.sample(&mut rng) >> (i % Digit::BITS)).min(a);
+            let (c, r0, r1, k) = match euclid_digit(a, b) {
+                Some(result) => result,
+                None => {
+                    assert!(b < HALF || a % b < HALF);
+                    continue;
+                }
+            };
+            some += 1;
+            assert!(k >= 1);
+            assert!(r0 > r1 && r1 >= HALF);
+            assert!(c.t < HALF && c.u < HALF && c.v < HALF && c.w < HALF);
+            assert_eq!(c.negated, k % 2 == 1);
+            let (a, b) = (a as SDDigit, b as SDDigit);
+            let sign: SDDigit = if c.negated { -1 } else { 1 };
+            let top = sign * (c.t as SDDigit * a - c.u as SDDigit * b);
+            let bot = -sign * (c.v as SDDigit * a - c.w as SDDigit * b);
+            assert_eq!(top, r0 as SDDigit);
+            assert_eq!(bot, r1 as SDDigit);
+            let det = c.t as SDDigit * c.w as SDDigit
+                - c.u as SDDigit * c.v as SDDigit;
+            assert!(det == 1 || det == -1);
+            assert!(r0 % r1 < HALF);
+        }
+        assert!(some > 5000, "{}", some);
+    }
+
+    #[test]
+    fn half_bezout_properties() {
+        let (mut rng, _) = get_seedable_rng();
+        let die = get_uniform_die(DDigit::MIN, DDigit::MAX);
+        let mut some = 0;
+        for i in 0..20000_u32 {
+            let a = die.sample(&mut rng) | (1 << (DDigit::BITS - 1));
+            let bits = DDigit::BITS;
+            let b = match i % 4 {
+                0 => die.sample(&mut rng) >> (i % (bits / 2 + bits / 8)),
+                // Almost equal
+                1 => a - (die.sample(&mut rng) >> (bits / 4 + i % (bits / 2))),
+                // Almost a multiple
+                2 => (a / ((i as DDigit % 7) + 2))
+                    .wrapping_add(die.sample(&mut rng) >> (bits - bits / 4)),
+                _ => die.sample(&mut rng),
+            }
+            .min(a);
+            let c = match half_bezout(a, b) {
+                Some(c) => c,
+                None => continue,
+            };
+            some += 1;
+            let (big_a, big_b) = (arbi_from_ddigit(a), arbi_from_ddigit(b));
+            // Signed entries different row patterns
+            let sign = if c.negated { -1 } else { 1 };
+            let (t, u) = (Arbi::from(c.t) * sign, Arbi::from(c.u) * -sign);
+            let (v, w) = (Arbi::from(c.v) * -sign, Arbi::from(c.w) * sign);
+            let det: Arbi = &t * &w - &u * &v;
+            assert!(det == 1 || det == -1, "{} {}", a, b);
+            let x: Arbi = &t * &big_a + &u * &big_b;
+            let y: Arbi = &v * &big_a + &w * &big_b;
+            assert!(x > 0 && x < big_a, "{} {}", a, b);
+            assert!(y > 0 && y < big_a, "{} {}", a, b);
+            assert_eq!(x.gcd_ref_b(&y), big_a.gcd_ref_b(&big_b));
+        }
+        assert!(some > 5000, "{}", some);
+    }
+
+    #[test]
+    fn linear_combinations_any_cofactors() {
+        let (mut rng, _) = get_seedable_rng();
+        let die = get_uniform_die(Digit::MIN, Digit::MAX);
+        let (mut x, mut y) = (Vec::new(), Vec::new());
+        for i in 0..4000_usize {
+            let a_digits = 1 + i % 9;
+            let b_digits = i % (a_digits + 1);
+            let mut a = random_arbi(a_digits * Digit::BITS as usize);
+            let mut b = random_arbi(b_digits * Digit::BITS as usize);
+            if i % 5 == 0 {
+                a.vec.iter_mut().for_each(|digit| *digit = Digit::MAX);
+                b.vec.iter_mut().for_each(|digit| *digit = Digit::MAX);
+            }
+            if a.size() < b.size() {
+                core::mem::swap(&mut a, &mut b);
+            }
+            if a.is_zero() {
+                continue;
+            }
+            let mut cofactor = || match rng.gen_range(0..4) {
+                0 => 0,
+                1 => Digit::MAX,
+                2 => die.sample(&mut rng) >> (Digit::BITS / 2),
+                _ => die.sample(&mut rng),
+            };
+            let (t, u, v, w) = (cofactor(), cofactor(), cofactor(), cofactor());
+            let expected_x = abs_combination(t, &a, u, &b);
+            let expected_y = abs_combination(v, &a, w, &b);
+            for negated in [false, true] {
+                let c = Cofactors {
+                    t,
+                    u,
+                    v,
+                    w,
+                    negated,
+                };
+                x.resize(i % 13, Digit::MAX);
+                y.resize(i % 7, Digit::MAX);
+                linear_combinations(&mut x, &mut y, &a.vec, &b.vec, &c);
+                assert_eq!(x, expected_x.vec, "{} {} {} {}", t, a, u, b);
+                assert_eq!(y, expected_y.vec, "{} {} {} {}", v, a, w, b);
+            }
+        }
+    }
+
+    #[test]
+    fn double_digit_against_binary() {
+        fn check(a: &Arbi, b: &Arbi) {
+            let expected = a.gcd_ref_b(b);
+            assert_eq!(a.gcd_ref(b), expected, "gcd({}, {})", a, b);
+            assert_eq!(b.gcd_ref(a), expected, "gcd({}, {})", b, a);
+            if !a.is_zero() && !b.is_zero() {
+                assert_eq!(
+                    Arbi::gcd_double_digit(a.abs_ref(), b.abs_ref()),
+                    expected,
+                    "gcd({}, {})",
+                    a,
+                    b
+                );
+            }
+        }
+
+        let (mut rng, _) = get_seedable_rng();
+        let bits = Digit::BITS as usize;
+
+        // Random
+        for a_digits in 0..=14_usize {
+            for b_digits in 0..=a_digits {
+                for _ in 0..6 {
+                    let a = random_arbi(rng.gen_range(0..=a_digits * bits));
+                    let b = random_arbi(rng.gen_range(0..=b_digits * bits));
+                    check(&a, &b);
+                    check(&-&a, &b);
+                    // With a common factor
+                    let g = random_arbi(rng.gen_range(0..=3 * bits));
+                    check(&(&a * &g), &(&b * &g));
+                }
+            }
+        }
+
+        // Bigger
+        for _ in 0..40 {
+            let a = random_arbi(rng.gen_range(0..=70 * bits));
+            let b = random_arbi(rng.gen_range(0..=70 * bits));
+            check(&a, &b);
+        }
+
+        for digits in 3..=12_usize {
+            let a = random_arbi(digits * bits);
+
+            check(&a, &a);
+            check(&a, &(&a + 1));
+            check(&a, &(&a - 1));
+            check(&a, &(&a * 3));
+            check(&a, &(&a * 3 + 1));
+            check(&(&a << (3 * bits as u32 + 5)), &a);
+            check(&(&a << (3 * bits as u32 + 5)), &(&a + 1));
+            check(&a, &Arbi::from(Digit::MAX));
+            check(&a, &random_arbi(bits + 1));
+            check(&a, &random_arbi(2 * bits + 1));
+
+            let mut ones = Arbi::zero();
+            ones.vec.resize(digits, Digit::MAX);
+            check(&ones, &a);
+            check(&ones, &(&ones - (Arbi::one() << (bits as u32))));
+
+            // Powers of two plus neighbors
+            let p = Arbi::one() << (digits * bits);
+            check(&p, &(&p >> 1_u32));
+            check(&(&p - 1), &(&p >> 1_u32));
+            check(&(&p - 1), &((&p >> (bits as u32)) - 1));
+            check(&(&p + 1), &(&p - 1));
+            check(&(&p + 1), &((&p >> 1_u32) + 1));
+            check(&p, &a);
+        }
+
+        // Consecutive Fibs numbers
+        let (mut f0, mut f1) = (Arbi::zero(), Arbi::one());
+        for i in 0..1500 {
+            let f2 = &f0 + &f1;
+            f0 = core::mem::replace(&mut f1, f2);
+            if i % 37 == 0 || i > 1490 {
+                assert_eq!(f1.gcd_ref(&f0), 1);
+                check(&(&f1 * 6), &(&f0 * 9));
+            }
+        }
+    }
+
+    #[test]
+    fn primitive_binary_gcd() {
+        let (mut rng, _) = get_seedable_rng();
+        let d = get_uniform_die(1 as Digit, Digit::MAX);
+        let dd = get_uniform_die(1 as DDigit, DDigit::MAX);
+        for i in 0..20000_u32 {
+            let (a, b) = (d.sample(&mut rng), d.sample(&mut rng));
+            let (a, b) = (a >> (i % Digit::BITS), b >> ((i / 7) % Digit::BITS));
+            let (a, b) = (a.max(1), b.max(1));
+            assert_eq!(gcd_binary_digit(a, b), gcd_primitive(a, b));
+            assert_eq!(gcd_binary_digit(a, a), a);
+
+            let (a, b) = (dd.sample(&mut rng), dd.sample(&mut rng));
+            let (a, b) =
+                (a >> (i % DDigit::BITS), b >> ((i / 7) % DDigit::BITS));
+            let (a, b) = (a.max(1), b.max(1));
+            let expected = gcd_primitive(a, b);
+            assert_eq!(gcd_binary_ddigit(a, b), expected);
+            assert_eq!(gcd_binary_ddigit(a, a), a);
         }
     }
 
