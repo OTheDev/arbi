@@ -244,7 +244,7 @@ impl Arbi {
     /// ```
     pub fn divmod_ref(&self, other: &Self, modulus: &Self) -> Option<Self> {
         Self::assert_nonzero_modulus(modulus);
-        // MCA (section 2.5): "division a/b mod N is usually computed as 
+        // MCA (section 2.5): "division a/b mod N is usually computed as
         // a * (1/b) mod N, thus a modular inverse is followed by a modular
         // multiplication."
         other
