@@ -607,7 +607,11 @@ impl Arbi {
     ///
     /// num_digits(x 2^e) <= x.len() + 1
     /// 0 < e < Digit::BITS.
-    fn extend_with_shl(to: &mut Vec<Digit>, x: &[Digit], e: u32) -> Digit {
+    pub(crate) fn extend_with_shl(
+        to: &mut Vec<Digit>,
+        x: &[Digit],
+        e: u32,
+    ) -> Digit {
         debug_assert!(e > 0 && e < Digit::BITS);
         let compl_e = Digit::BITS - e;
         let mut carry: Digit = 0;

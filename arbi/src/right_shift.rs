@@ -1,8 +1,13 @@
 use crate::macros::for_all_ints;
+use crate::ops::shr::impls::s_ishr;
 use crate::{Arbi, BitCount, Digit};
+use alloc::vec::Vec;
 use core::ops::{Shr, ShrAssign};
 
 impl Arbi {
+    /// Digits from which `s_ishr()` is used rather than `dslice_rshift()`.
+    const RSHIFT_VECTOR_THRESHOLD: usize = 8;
+
     pub(crate) fn dslice_rshift(digits: &mut [Digit], bits: u32) -> Digit {
         debug_assert!(!digits.is_empty());
         debug_assert!((1..Digit::BITS).contains(&bits));
@@ -28,6 +33,34 @@ impl Arbi {
     }
 
     pub(crate) fn arithmetic_rshift(&mut self, bits: BitCount) {
+        let dig_shift: usize = (bits / Digit::BITS as BitCount)
+            .try_into()
+            .unwrap_or(usize::MAX);
+        if self.size().saturating_sub(dig_shift) < Self::RSHIFT_VECTOR_THRESHOLD
+        {
+            self.arithmetic_rshift_with(bits, |digits, bit_shift| {
+                Self::dslice_rshift(digits, bit_shift);
+            });
+        } else {
+            self.arithmetic_rshift_long(bits);
+        }
+    }
+
+    #[inline(never)]
+    fn arithmetic_rshift_long(&mut self, bits: BitCount) {
+        self.arithmetic_rshift_with(bits, |digits, bit_shift| {
+            s_ishr(digits, bit_shift);
+        });
+    }
+
+    /// `ishr(digits, bit_shift)` shifts `digits` right inplace by
+    /// 0 < `bit_shift` < Digit::BITS bits.
+    #[inline(always)]
+    fn arithmetic_rshift_with<F: Fn(&mut [Digit], u32)>(
+        &mut self,
+        bits: BitCount,
+        ishr: F,
+    ) {
         if self.is_zero() {
             return;
         }
@@ -49,23 +82,15 @@ impl Arbi {
             return;
         }
 
-        let correction_needed = if is_neg {
-            let mask = ((1 as Digit) << bit_shift) - 1;
-            (self.vec[dig_shift] & mask) != 0
-                || (Self::dslice_trimmed_size(
-                    &self.vec[..dig_shift],
-                    dig_shift,
-                ) != 0)
-        } else {
-            false
-        };
+        let correction_needed =
+            is_neg && Self::rshift_is_inexact(&self.vec, dig_shift, bit_shift);
 
         if dig_shift > 0 {
             self.vec.copy_within(dig_shift.., 0);
         }
 
         if bit_shift > 0 {
-            Self::dslice_rshift(&mut self.vec[..new_size], bit_shift);
+            ishr(&mut self.vec[..new_size], bit_shift);
             if self.vec[new_size - 1] == 0 {
                 new_size -= 1;
             }
@@ -74,22 +99,87 @@ impl Arbi {
         self.vec.truncate(new_size);
 
         if correction_needed {
-            // Add 1 to magnitude
-            let mut carry: Digit = 1;
-            for digit in self.vec.iter_mut() {
-                *digit = digit.wrapping_add(carry);
-                carry = Digit::from(*digit == 0);
-                if carry == 0 {
-                    break;
-                }
-            }
-            if carry > 0 {
-                self.vec.push(carry);
-            }
+            Self::increment_magnitude(&mut self.vec);
         }
 
         self.neg = is_neg;
         self.trim();
+    }
+
+    /// If some of the low `dig_shift * Digit::BITS + bit_shift` bits of
+    /// `digits` is set.
+    fn rshift_is_inexact(
+        digits: &[Digit],
+        dig_shift: usize,
+        bit_shift: u32,
+    ) -> bool {
+        let mask = ((1 as Digit) << bit_shift) - 1;
+        (digits[dig_shift] & mask) != 0
+            || (Self::dslice_trimmed_size(&digits[..dig_shift], dig_shift) != 0)
+    }
+
+    /// Add 1 to magnitude
+    fn increment_magnitude(vec: &mut Vec<Digit>) {
+        let mut carry: Digit = 1;
+        for digit in vec.iter_mut() {
+            *digit = digit.wrapping_add(carry);
+            carry = Digit::from(*digit == 0);
+            if carry == 0 {
+                break;
+            }
+        }
+        if carry > 0 {
+            vec.push(carry);
+        }
+    }
+
+    /// Digits of floor(x / 2^e) are pushed/extended onto `to`, except for the
+    /// last digit (0 possible), which is returned.
+    ///
+    /// 0 < e < Digit::BITS.
+    fn extend_with_shr(to: &mut Vec<Digit>, x: &[Digit], e: u32) -> Digit {
+        debug_assert!(e > 0 && e < Digit::BITS);
+        let compl_e = Digit::BITS - e;
+        let mut carry: Digit = x[0] >> e;
+        to.extend(x[1..].iter().map(|&x_i| {
+            let digit = (x_i << compl_e) | carry;
+            carry = x_i >> e;
+            digit
+        }));
+        carry
+    }
+
+    /// Returns floor(x / (2 ** bits)), allocated once at its final size.
+    pub(crate) fn arithmetic_rshift_ref(x: &Self, bits: BitCount) -> Self {
+        let dig_shift: usize = (bits / Digit::BITS as BitCount)
+            .try_into()
+            .unwrap_or(usize::MAX);
+        let bit_shift = (bits % Digit::BITS as BitCount) as u32;
+        if dig_shift >= x.size() {
+            return if x.is_negative() {
+                Self::neg_one()
+            } else {
+                Self::zero()
+            };
+        }
+
+        let src = &x.vec[dig_shift..];
+        let mut vec: Vec<Digit> = Vec::with_capacity(src.len());
+        if bit_shift == 0 {
+            vec.extend_from_slice(src);
+        } else {
+            let top = Self::extend_with_shr(&mut vec, src, bit_shift);
+            if top != 0 {
+                vec.push(top);
+            }
+        }
+        if x.is_negative()
+            && Self::rshift_is_inexact(&x.vec, dig_shift, bit_shift)
+        {
+            Self::increment_magnitude(&mut vec);
+        }
+        let neg = x.neg && !vec.is_empty();
+        Self { vec, neg }
     }
 }
 
@@ -117,9 +207,8 @@ macro_rules! impl_shr_integral {
 /// Panics if `rhs` is negative.
 ///
 /// # Note
-/// When right-shifting a reference to an `Arbi` (`&Arbi`), the operation
-/// involves cloning the `Arbi` integer, which incurs memory allocation. To
-/// avoid these allocations, prefer using the in-place right-shift operator
+/// Right-shifting a reference to an `Arbi` (`&Arbi`) allocates the result. To
+/// avoid the allocation, prefer using the in-place right-shift operator
 /// `>>=` on a mutable reference (`&mut Arbi`), or the move-based right-shift
 /// operator `>>` on an `Arbi` instance.
 ///
@@ -133,7 +222,7 @@ macro_rules! impl_shr_integral {
 /// // Also in-place
 /// a = a >> 1;
 /// assert_eq!(a, -246913581);
-/// // Clones the Arbi integer
+/// // Allocates the result
 /// a = &a >> 1;
 /// assert_eq!(a, -123456791);
 /// ```
@@ -148,10 +237,10 @@ macro_rules! impl_shr_integral {
 /// \\( O(n) \\)
 impl Shr<$bitcount> for &Arbi {
     type Output = Arbi;
+    #[allow(unused_comparisons)]
     fn shr(self, rhs: $bitcount) -> Arbi {
-        let mut ret = self.clone();
-        ret >>= rhs;
-        ret
+        assert!(rhs >= 0, "Only nonnegative shifts are supported");
+        Arbi::arithmetic_rshift_ref(self, rhs.try_into().unwrap_or(BitCount::MAX))
     }
 }
 
@@ -450,5 +539,82 @@ mod test_arithmetic_rshift {
                 );
             }
         }
+    }
+
+    #[test]
+    fn all_forms_match_floor_division_by_power_of_two() {
+        use crate::util::test::random_arbi;
+        let bits = Digit::BITS as usize;
+        let sizes = [
+            0,
+            1,
+            bits - 1,
+            bits,
+            bits + 1,
+            2 * bits,
+            3 * bits + 8,
+            7 * bits,
+            8 * bits,
+            9 * bits - 1,
+            15 * bits + 1,
+            16 * bits,
+            17 * bits,
+            31 * bits,
+            32 * bits,
+            33 * bits + 7,
+            65 * bits,
+            100 * bits + 3,
+        ];
+        let shifts = [
+            0,
+            1,
+            5,
+            bits - 1,
+            bits,
+            bits + 1,
+            2 * bits,
+            3 * bits + 13,
+            8 * bits + 1,
+            32 * bits,
+            33 * bits + 1,
+            101 * bits,
+        ];
+        for &size in &sizes {
+            for &shift in &shifts {
+                let a = random_arbi(size);
+                let mut power = Arbi::zero();
+                power.vec.resize(shift / bits, 0);
+                power.vec.push((1 as Digit) << (shift % bits));
+                let b = &a << shift;
+                for a in [a.negate_ref(), a, b.negate_ref(), b] {
+                    let expected = a.divrem_floor_ref(&power).0;
+                    let by_ref = &a >> shift;
+                    assert_eq!(by_ref, expected, "a = {}, s = {}", a, shift);
+                    assert!(!by_ref.is_zero() || !by_ref.is_negative());
+                    assert_eq!(a.clone() >> shift, expected);
+                    let mut x = a.clone();
+                    x >>= shift;
+                    assert_eq!(x, expected, "a = {}, s = {}", a, shift);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn reference_shifted_by_more_than_max_bits() {
+        assert_eq!(&Arbi::from(-5) >> u128::MAX, -1);
+        assert_eq!(&Arbi::from(5) >> u128::MAX, 0);
+        assert_eq!(&Arbi::zero() >> 3, 0);
+        let mut a: Arbi = Arbi::one() << (2 * Digit::BITS);
+        a -= 1;
+        a.negate_mut();
+        assert_eq!(&a >> 0, a);
+        assert_eq!(&a >> 1, -(Arbi::one() << (2 * Digit::BITS - 1)));
+    }
+
+    #[test]
+    #[should_panic = "Only nonnegative shifts are supported"]
+    fn test_negative_shift_of_reference_panics() {
+        let _ = &Arbi::one() >> -1;
     }
 }
