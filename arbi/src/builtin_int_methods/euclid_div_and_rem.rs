@@ -1,3 +1,4 @@
+use crate::division::Rounding;
 use crate::Arbi;
 
 impl Arbi {
@@ -153,6 +154,83 @@ impl Arbi {
         }
         (quot, rem)
     }
+
+    /// Calculates the quotient of Euclidean division of `self` by `rhs`,
+    /// storing the result inplace in `self`.
+    ///
+    /// See [`Arbi::div_euclid_ref()`].
+    ///
+    /// # Panics
+    /// This function will panic if `rhs` is `0`.
+    ///
+    /// # Examples
+    /// ```
+    /// use arbi::Arbi;
+    /// let (four, m_four) = (Arbi::from(4), Arbi::from(-4));
+    ///
+    /// let mut a = Arbi::from(-7);
+    /// a.div_euclid_mut(&four);
+    /// assert_eq!(a, -2);
+    ///
+    /// let mut a = Arbi::from(-7);
+    /// a.div_euclid_mut(&m_four);
+    /// assert_eq!(a, 2);
+    /// ```
+    pub fn div_euclid_mut(&mut self, rhs: &Self) {
+        Self::divide_assign(self, rhs, Rounding::Euclid);
+    }
+
+    /// Calculates the least nonnegative remainder of `self (mod rhs)`, storing
+    /// the result in `self` inplace.
+    ///
+    /// See [`Arbi::rem_euclid_ref()`].
+    ///
+    /// # Panics
+    /// This function will panic if `rhs` is `0`.
+    ///
+    /// # Examples
+    /// ```
+    /// use arbi::Arbi;
+    /// let (four, m_four) = (Arbi::from(4), Arbi::from(-4));
+    ///
+    /// let mut a = Arbi::from(-7);
+    /// a.rem_euclid_mut(&four);
+    /// assert_eq!(a, 1);
+    ///
+    /// let mut a = Arbi::from(-7);
+    /// a.rem_euclid_mut(&m_four);
+    /// assert_eq!(a, 1);
+    /// ```
+    pub fn rem_euclid_mut(&mut self, rhs: &Self) {
+        Self::remainder_assign(self, rhs, Rounding::Euclid);
+    }
+
+    /// Divide `self` by `rhs` inplace, storing the quotient of Euclidean
+    /// division in `self` and the least nonnegative remainder of
+    /// `self (mod rhs)` in `rhs`.
+    ///
+    /// See [`Arbi::divrem_euclid_ref()`].
+    ///
+    /// # Panics
+    /// This function will panic if `rhs` is `0`.
+    ///
+    /// # Examples
+    /// ```
+    /// use arbi::Arbi;
+    ///
+    /// let (mut a, mut b) = (Arbi::from(-7), Arbi::from(4));
+    /// a.divrem_euclid_mut(&mut b);
+    /// assert_eq!(a, -2);
+    /// assert_eq!(b, 1);
+    ///
+    /// let (mut a, mut b) = (Arbi::from(-7), Arbi::from(-4));
+    /// a.divrem_euclid_mut(&mut b);
+    /// assert_eq!(a, 2);
+    /// assert_eq!(b, 1);
+    /// ```
+    pub fn divrem_euclid_mut(&mut self, rhs: &mut Self) {
+        Self::divide_remainder_assign(self, rhs, Rounding::Euclid);
+    }
 }
 
 #[cfg(test)]
@@ -160,6 +238,48 @@ mod tests {
     use crate::util::qdigit::get_uniform_sqdigit_die;
     use crate::util::test::get_seedable_rng;
     use crate::{Arbi, SDDigit, SDigit, SQDigit};
+
+    #[test]
+    fn in_place() {
+        for (a, b) in crate::util::test::division_operands() {
+            let (q, r) = a.divrem_euclid_ref(&b);
+
+            let mut x = a.clone();
+            x.div_euclid_mut(&b);
+            assert_eq!(x, q, "a = {}, b = {}", a, b);
+            assert!(!x.is_zero() || !x.is_negative());
+
+            let mut x = a.clone();
+            x.rem_euclid_mut(&b);
+            assert_eq!(x, r, "a = {}, b = {}", a, b);
+            assert!(!x.is_negative());
+
+            let (mut x, mut y) = (a.clone(), b.clone());
+            x.divrem_euclid_mut(&mut y);
+            assert_eq!(x, q, "a = {}, b = {}", a, b);
+            assert_eq!(y, r, "a = {}, b = {}", a, b);
+            assert!(!x.is_zero() || !x.is_negative());
+            assert!(!y.is_negative());
+        }
+    }
+
+    #[test]
+    #[should_panic = "Division by zero attempt."]
+    fn div_euclid_mut_zero_divisor() {
+        Arbi::from(7).div_euclid_mut(&Arbi::zero());
+    }
+
+    #[test]
+    #[should_panic = "Division by zero attempt."]
+    fn rem_euclid_mut_zero_divisor() {
+        Arbi::from(7).rem_euclid_mut(&Arbi::zero());
+    }
+
+    #[test]
+    #[should_panic = "Division by zero attempt."]
+    fn divrem_euclid_mut_zero_divisor() {
+        Arbi::from(7).divrem_euclid_mut(&mut Arbi::zero());
+    }
 
     #[test]
     fn smoke() {
