@@ -150,6 +150,25 @@ impl Arbi {
     }
 }
 
+impl FromStr for Arbi {
+    type Err = ParseError;
+
+    /// Equivalent to [`Arbi::from_str_radix()`] with base 10.
+    ///
+    /// # Examples
+    /// ```
+    /// use arbi::Arbi;
+    /// use core::str::FromStr;
+    /// let a = Arbi::from_str("-987654321").unwrap();
+    /// assert_eq!(a, -987654321);
+    /// let b = "123456789".parse::<Arbi>().unwrap();
+    /// assert_eq!(b, 123456789);
+    /// ```
+    fn from_str(src: &str) -> Result<Self, Self::Err> {
+        Arbi::from_str_radix(src, 10)
+    }
+}
+
 /* TODO: clean up */
 
 #[cfg(test)]
@@ -331,24 +350,5 @@ mod tests {
         assert_eq!(a.parse::<Arbi>().unwrap().to_string(), a);
 
         assert_eq!("0".parse::<Arbi>().unwrap(), 0);
-    }
-}
-
-impl FromStr for Arbi {
-    type Err = ParseError;
-
-    /// Equivalent to [`Arbi::from_str_radix()`] with base 10.
-    ///
-    /// # Examples
-    /// ```
-    /// use arbi::Arbi;
-    /// use core::str::FromStr;
-    /// let a = Arbi::from_str("-987654321").unwrap();
-    /// assert_eq!(a, -987654321);
-    /// let b = "123456789".parse::<Arbi>().unwrap();
-    /// assert_eq!(b, 123456789);
-    /// ```
-    fn from_str(src: &str) -> Result<Self, Self::Err> {
-        Arbi::from_str_radix(src, 10)
     }
 }
