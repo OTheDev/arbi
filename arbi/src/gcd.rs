@@ -339,13 +339,16 @@ fn leading_double_digit(x: &[Digit], n: usize, shift: u32) -> DDigit {
 /// `c.negated` is only used to choose which product is subtracted from which
 /// in each row. Result still right if the difference comes out negative, but
 /// that requires another pass over the digits.
+///
+/// Returns whether "ta + ub" and "va + wb" had the opposite sign to the one
+/// `c.negated` gives them.
 fn linear_combinations(
     x: &mut Vec<Digit>,
     y: &mut Vec<Digit>,
     a: &[Digit],
     b: &[Digit],
     c: &Cofactors,
-) {
+) -> (bool, bool) {
     if c.negated {
         linear_combinations_impl(x, y, a, b, c, false)
     } else {
@@ -361,7 +364,7 @@ fn linear_combinations_impl(
     b: &[Digit],
     c: &Cofactors,
     positive: bool,
-) {
+) -> (bool, bool) {
     debug_assert!(a.len() >= b.len());
     let (n, m) = (a.len(), b.len());
     let (t, u) = (c.t as DDigit, c.u as DDigit);
@@ -468,9 +471,274 @@ fn linear_combinations_impl(
     while y.last() == Some(&0) {
         y.pop();
     }
+    (x_borrow, y_borrow)
+}
+
+/// The pair (t a + u b, v a + w b) for the magnitudes t, u, v, w of `c`, put
+/// in `x`, `y` (normalized).
+fn linear_sums(
+    x: &mut Vec<Digit>,
+    y: &mut Vec<Digit>,
+    a: &[Digit],
+    b: &[Digit],
+    c: &Cofactors,
+) {
+    if a.len() >= b.len() {
+        linear_sums_impl(x, y, a, b, (c.t, c.u, c.v, c.w));
+    } else {
+        linear_sums_impl(x, y, b, a, (c.u, c.t, c.w, c.v));
+    }
+}
+
+fn linear_sums_impl(
+    x: &mut Vec<Digit>,
+    y: &mut Vec<Digit>,
+    a: &[Digit],
+    b: &[Digit],
+    (t, u, v, w): (Digit, Digit, Digit, Digit),
+) {
+    debug_assert!(a.len() >= b.len());
+    let (n, m) = (a.len(), b.len());
+    let (t, u) = (t as DDigit, u as DDigit);
+    let (v, w) = (v as DDigit, w as DDigit);
+
+    // t a + u b < 2 B^(n + 1), B = 2^(Digit::BITS). Similarly for v a + w b.
+    x.clear();
+    x.resize(n + 2, 0);
+    y.clear();
+    y.resize(n + 2, 0);
+
+    // Carries for 4 products, carries for 2 additions
+    let (mut ta_carry, mut ub_carry): (Digit, Digit) = (0, 0);
+    let (mut va_carry, mut wb_carry): (Digit, Digit) = (0, 0);
+    let (mut x_carry, mut y_carry) = (false, false);
+
+    #[inline(always)]
+    fn add_digits(p: Digit, q: Digit, carry: &mut bool) -> Digit {
+        let (sum, c1) = p.overflowing_add(q);
+        let (sum, c2) = sum.overflowing_add(*carry as Digit);
+        *carry = c1 | c2;
+        sum
+    }
+
+    for i in 0..n {
+        let a_i = a[i] as DDigit;
+        // Digit * Digit + Digit does not overflow a DDigit.
+        let ta = t * a_i + ta_carry as DDigit;
+        let va = v * a_i + va_carry as DDigit;
+        // Past the digits of b, of u b and w b, only carries remain.
+        let (ub, wb) = if i < m {
+            let b_i = b[i] as DDigit;
+            (u * b_i + ub_carry as DDigit, w * b_i + wb_carry as DDigit)
+        } else {
+            (ub_carry as DDigit, wb_carry as DDigit)
+        };
+
+        x[i] = add_digits(ta as Digit, ub as Digit, &mut x_carry);
+        y[i] = add_digits(va as Digit, wb as Digit, &mut y_carry);
+
+        ta_carry = (ta >> Digit::BITS) as Digit;
+        ub_carry = (ub >> Digit::BITS) as Digit;
+        va_carry = (va >> Digit::BITS) as Digit;
+        wb_carry = (wb >> Digit::BITS) as Digit;
+    }
+    let x_top = ta_carry as DDigit + ub_carry as DDigit + x_carry as DDigit;
+    let y_top = va_carry as DDigit + wb_carry as DDigit + y_carry as DDigit;
+    x[n] = x_top as Digit;
+    x[n + 1] = (x_top >> Digit::BITS) as Digit;
+    y[n] = y_top as Digit;
+    y[n + 1] = (y_top >> Digit::BITS) as Digit;
+
+    while x.last() == Some(&0) {
+        x.pop();
+    }
+    while y.last() == Some(&0) {
+        y.pop();
+    }
+}
+
+/// (u, w) <- the matrix of `c` applied to (u, w), as it was applied to (b, c)
+/// in `invert_double_digit()`... both results negated iff `negated`, then
+/// exchanged iff `exchanged`. `u`, `w`, `u_is_neg` as there.
+fn apply_to_cofactors(
+    u: &mut Vec<Digit>,
+    w: &mut Vec<Digit>,
+    u_is_neg: &mut bool,
+    (x, y): (&mut Vec<Digit>, &mut Vec<Digit>),
+    c: &Cofactors,
+    negated: bool,
+    exchanged: bool,
+) {
+    // u, w opposite signs
+    linear_sums(x, y, u, w, c);
+    core::mem::swap(u, x);
+    core::mem::swap(w, y);
+    *u_is_neg ^= c.negated != negated;
+    if exchanged {
+        core::mem::swap(u, w);
+        *u_is_neg = !*u_is_neg;
+    }
+}
+
+/// Algorithm 1.20 ExtendedGcd of MCA Section 1.6.2, for a >= b > 0.
+///
+/// Returns "(a, u, v)", with the magnitudes of u and v, and whether the number
+/// of steps k is odd... as in `euclid_digit()`, u = (-1)^k |u|,
+/// v = -(-1)^k |v|.
+fn extended_gcd_digit(
+    mut a: Digit,
+    mut b: Digit,
+) -> (Digit, Digit, Digit, bool) {
+    debug_assert!(a >= b && b > 0);
+    // "(u, w) <- (1, 0)"
+    let (mut u, mut w): (Digit, Digit) = (1, 0);
+    // "(v, x) <- (0, 1)"
+    let (mut v, mut x): (Digit, Digit) = (0, 1);
+    let mut odd = false;
+    // "while b != 0"
+    while b != 0 {
+        // "(q, r) <- DivRem(a, b)"
+        let (q, r) = (a / b, a % b);
+        // "(a, b) <- (b, r)"
+        (a, b) = (b, r);
+        // "(u, w) <- (w, u - qw)", "(v, x) <- (x, v - qx)", on magnitudes. By
+        // (2) in `euclid_digit()`, |w| <= b_0 and |x| <= a_0, so no overflow.
+        (u, w) = (w, u + q * w);
+        (v, x) = (x, v + q * x);
+        odd = !odd;
+    }
+    // "return (a, u, v)"
+    (a, u, v, odd)
 }
 
 impl Arbi {
+    /// 1 / b mod N for 0 <= b < N, N > 1, or `None` if b is not prime to N.
+    ///
+    /// Algorithm 2.10 ModularInverse of MCA Section 2.5, with (b, c) replaced
+    /// as in Algorithm 1.17 DoubleDigitGcd (Section 1.6.1) when possible, in
+    /// place of a division.
+    ///
+    /// With b_0 as input b, invariants are b = u b_0 mod N and c = w b_0 mod N;
+    /// held if matrix used for (b, c) also matrix used for (u, w)...
+    ///
+    /// u, w hold magnitudes and do not have the same sign.
+    /// `u_is_neg` <==> u <= 0 <= w.
+    pub(crate) fn invert_double_digit(b_0: Self, n: &Self) -> Option<Self> {
+        use crate::comparisons::s_cmp_normalized;
+        use core::cmp::Ordering;
+
+        debug_assert!(n.size() > 1 || n.vec[0] > 1);
+        debug_assert!(!n.is_negative() && !b_0.is_negative() && b_0 < *n);
+
+        // "(u, w) <- (1, 0), c <- N", then the first iteration of the loop,
+        // for which q = 0 as b < N... (b, c) <- (N, b), (u, w) <- (0, 1).
+        let (mut b, mut c) = (n.clone(), b_0);
+        let (mut u, mut w) = (Arbi::zero(), Arbi::one());
+        let mut u_is_neg = true;
+
+        // For |tb + uc|, |vb + wc|, and for the same of u, w.
+        let mut x: Vec<Digit> = Vec::with_capacity(b.size() + 1);
+        let mut y: Vec<Digit> = Vec::with_capacity(b.size() + 1);
+        let mut x_cofactor: Vec<Digit> = Vec::with_capacity(b.size() + 2);
+        let mut y_cofactor: Vec<Digit> = Vec::with_capacity(b.size() + 2);
+
+        // "while c != 0"
+        while !c.is_zero() {
+            // True: b > c > 0.
+            let size_b = b.size();
+            if size_b == 1 {
+                // Rest of the loop on single digits
+                let (g, u_1, v_1, odd) = extended_gcd_digit(b.vec[0], c.vec[0]);
+                // g = u_1 b + v_1 c: u <- u_1 u + v_1 w
+                let row = Cofactors {
+                    t: u_1,
+                    u: v_1,
+                    v: 0,
+                    w: 0,
+                    negated: odd,
+                };
+                linear_sums(
+                    &mut x_cofactor,
+                    &mut y_cofactor,
+                    &u.vec,
+                    &w.vec,
+                    &row,
+                );
+                core::mem::swap(&mut u.vec, &mut x_cofactor);
+                u_is_neg ^= odd;
+                b.vec[0] = g;
+                break;
+            }
+
+            // "(t, u, v, w) <- HalfBezout(a_{n-1} β + a_{n-2}, b_{n-1} β
+            // + b_{n-2})"
+            let shift = b.vec[size_b - 1].leading_zeros();
+            let (b_hat, c_hat) = if size_b == 2 {
+                (
+                    b.magnitude_as_ddigit() << shift,
+                    c.magnitude_as_ddigit() << shift,
+                )
+            } else {
+                (
+                    leading_double_digit(&b.vec, size_b, shift),
+                    leading_double_digit(&c.vec, size_b, shift),
+                )
+            };
+
+            let mut replaced = false;
+            if let Some(cofactors) = half_bezout(b_hat, c_hat) {
+                // "|ta + ub|, |va + wb|"
+                let (x_negated, y_negated) = linear_combinations(
+                    &mut x, &mut y, &b.vec, &c.vec, &cofactors,
+                );
+                let exchanged = s_cmp_normalized(&x, &y) == Ordering::Less;
+                if exchanged {
+                    core::mem::swap(&mut x, &mut y);
+                }
+                // x >= y
+                if x_negated == y_negated
+                    && s_cmp_normalized(&x, &b.vec) == Ordering::Less
+                {
+                    core::mem::swap(&mut b.vec, &mut x);
+                    core::mem::swap(&mut c.vec, &mut y);
+                    apply_to_cofactors(
+                        &mut u.vec,
+                        &mut w.vec,
+                        &mut u_is_neg,
+                        (&mut x_cofactor, &mut y_cofactor),
+                        &cofactors,
+                        x_negated,
+                        exchanged,
+                    );
+                    replaced = true;
+                }
+            }
+            if !replaced {
+                // "(q, r) <- DivRem(b, c)"
+                let (q, r) = b.divrem(&c);
+                // "(b, c) <- (c, r)"
+                b = core::mem::replace(&mut c, r);
+                // "(u, w) <- (w, u - qw)"; |u - qw| = |u| + q |w|
+                u += q * &w;
+                core::mem::swap(&mut u, &mut w);
+                u_is_neg = !u_is_neg;
+            }
+        }
+
+        // b = gcd(b_0, N)
+        if b != 1 {
+            return None;
+        }
+        // "return u", in [0, N)
+        if u >= *n {
+            u %= n;
+        }
+        if u_is_neg && !u.is_zero() {
+            u = n - u;
+        }
+        Some(u)
+    }
+
     /// gcd(a, b) for a, b > 0 based on Algorithm 1.17 DoubleDigitGcd of MCA,
     /// Section 1.6.1. Implemented as a loop, instead of as a recursion.
     fn gcd_double_digit(mut a: Self, mut b: Self) -> Self {
@@ -950,6 +1218,90 @@ mod tests {
                 assert_eq!(y, expected_y.vec, "{} {} {} {}", v, a, w, b);
             }
         }
+    }
+
+    /// b = u b_0 mod N and c = w b_0 mod N are kept by `apply_to_cofactors()`
+    /// for any matrix, including one for which `negated` is wrong.
+    #[test]
+    fn cofactors_follow_any_matrix() {
+        let (mut rng, _) = get_seedable_rng();
+        let die = get_uniform_die(Digit::MIN, Digit::MAX);
+        let (mut x, mut y) = (Vec::new(), Vec::new());
+        let (mut x_cofactor, mut y_cofactor) = (Vec::new(), Vec::new());
+        // Steps with results as `negated` says, steps with both the opposite
+        let mut steps = [0_usize; 2];
+        for i in 0..4000_usize {
+            let size = (1 + i % 6) * Digit::BITS as usize;
+            let n = random_arbi(size) | Arbi::one();
+            let b_0 = random_arbi(size) % &n;
+            let (mut b, mut c) = (n.clone(), b_0.clone());
+            let (mut u, mut w) = (Arbi::zero(), Arbi::one());
+            let mut u_is_neg = true;
+            for _ in 0..6 {
+                if b.size() < c.size() || b.is_zero() {
+                    break;
+                }
+                let mut cofactor = || match rng.gen_range(0..3) {
+                    0 => die.sample(&mut rng) >> (Digit::BITS - 3),
+                    1 => die.sample(&mut rng) >> (Digit::BITS / 2),
+                    _ => die.sample(&mut rng),
+                };
+                let cofactors = Cofactors {
+                    t: cofactor(),
+                    u: cofactor(),
+                    v: cofactor(),
+                    w: cofactor(),
+                    negated: rng.gen_range(0..2) == 1,
+                };
+                let (x_negated, y_negated) = linear_combinations(
+                    &mut x, &mut y, &b.vec, &c.vec, &cofactors,
+                );
+                // t b - u c and w c - v b, or the negatives of those
+                let mut row_1: Arbi = &b * cofactors.t - &c * cofactors.u;
+                let mut row_2: Arbi = &c * cofactors.w - &b * cofactors.v;
+                if cofactors.negated {
+                    row_1.negate_mut();
+                    row_2.negate_mut();
+                }
+                assert_eq!(x, row_1.vec);
+                assert_eq!(y, row_2.vec);
+                if row_1.is_zero() || row_2.is_zero() {
+                    continue;
+                }
+                assert_eq!(x_negated, row_1.is_negative());
+                assert_eq!(y_negated, row_2.is_negative());
+                if x_negated != y_negated {
+                    continue;
+                }
+                steps[x_negated as usize] += 1;
+
+                let exchanged = rng.gen_range(0..2) == 1;
+                core::mem::swap(&mut b.vec, &mut x);
+                core::mem::swap(&mut c.vec, &mut y);
+                if exchanged {
+                    core::mem::swap(&mut b, &mut c);
+                }
+                apply_to_cofactors(
+                    &mut u.vec,
+                    &mut w.vec,
+                    &mut u_is_neg,
+                    (&mut x_cofactor, &mut y_cofactor),
+                    &cofactors,
+                    x_negated,
+                    exchanged,
+                );
+
+                let (mut ub, mut wb): (Arbi, Arbi) = (&u * &b_0, &w * &b_0);
+                if u_is_neg {
+                    ub.negate_mut();
+                } else {
+                    wb.negate_mut();
+                }
+                assert_eq!(ub.rem_euclid_ref(&n), b.rem_euclid_ref(&n));
+                assert_eq!(wb.rem_euclid_ref(&n), c.rem_euclid_ref(&n));
+            }
+        }
+        assert!(steps[0] > 1000 && steps[1] > 1000);
     }
 
     #[test]
