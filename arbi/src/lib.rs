@@ -42,6 +42,7 @@ mod is_zero;
 mod left_shift;
 mod macros;
 mod modular;
+mod modulus;
 mod negate;
 mod new;
 mod ops;
@@ -64,6 +65,7 @@ pub use base::{Base, BaseError};
 pub use exponentiation::Pow; // No PowAssign implementations yet
 pub use fits::Fits;
 pub use from_string::ParseError;
+pub use modulus::{Modulus, Residue};
 #[cfg(feature = "rand")]
 #[cfg_attr(docsrs, doc(cfg(feature = "rand")))]
 pub use random::RandomArbi;
