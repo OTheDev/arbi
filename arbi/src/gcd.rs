@@ -557,6 +557,29 @@ fn linear_sums_impl(
     }
 }
 
+/// (u, w) <- the matrix of `c` applied to (u, w), as it was applied to (b, c)
+/// in `invert_double_digit()`... both results negated iff `negated`, then
+/// exchanged iff `exchanged`. `u`, `w`, `u_is_neg` as there.
+fn apply_to_cofactors(
+    u: &mut Vec<Digit>,
+    w: &mut Vec<Digit>,
+    u_is_neg: &mut bool,
+    (x, y): (&mut Vec<Digit>, &mut Vec<Digit>),
+    c: &Cofactors,
+    negated: bool,
+    exchanged: bool,
+) {
+    // u, w opposite signs
+    linear_sums(x, y, u, w, c);
+    core::mem::swap(u, x);
+    core::mem::swap(w, y);
+    *u_is_neg ^= c.negated != negated;
+    if exchanged {
+        core::mem::swap(u, w);
+        *u_is_neg = !*u_is_neg;
+    }
+}
+
 /// Algorithm 1.20 ExtendedGcd of MCA Section 1.6.2, for a >= b > 0.
 ///
 /// Returns "(a, u, v)", with the magnitudes of u and v, and whether the number
@@ -678,21 +701,15 @@ impl Arbi {
                 {
                     core::mem::swap(&mut b.vec, &mut x);
                     core::mem::swap(&mut c.vec, &mut y);
-                    // u, w opposite signs
-                    linear_sums(
-                        &mut x_cofactor,
-                        &mut y_cofactor,
-                        &u.vec,
-                        &w.vec,
+                    apply_to_cofactors(
+                        &mut u.vec,
+                        &mut w.vec,
+                        &mut u_is_neg,
+                        (&mut x_cofactor, &mut y_cofactor),
                         &cofactors,
+                        x_negated,
+                        exchanged,
                     );
-                    core::mem::swap(&mut u.vec, &mut x_cofactor);
-                    core::mem::swap(&mut w.vec, &mut y_cofactor);
-                    u_is_neg ^= cofactors.negated != x_negated;
-                    if exchanged {
-                        core::mem::swap(&mut u.vec, &mut w.vec);
-                        u_is_neg = !u_is_neg;
-                    }
                     replaced = true;
                 }
             }
@@ -1201,6 +1218,90 @@ mod tests {
                 assert_eq!(y, expected_y.vec, "{} {} {} {}", v, a, w, b);
             }
         }
+    }
+
+    /// b = u b_0 mod N and c = w b_0 mod N are kept by `apply_to_cofactors()`
+    /// for any matrix, including one for which `negated` is wrong.
+    #[test]
+    fn cofactors_follow_any_matrix() {
+        let (mut rng, _) = get_seedable_rng();
+        let die = get_uniform_die(Digit::MIN, Digit::MAX);
+        let (mut x, mut y) = (Vec::new(), Vec::new());
+        let (mut x_cofactor, mut y_cofactor) = (Vec::new(), Vec::new());
+        // Steps with results as `negated` says, steps with both the opposite
+        let mut steps = [0_usize; 2];
+        for i in 0..4000_usize {
+            let size = (1 + i % 6) * Digit::BITS as usize;
+            let n = random_arbi(size) | Arbi::one();
+            let b_0 = random_arbi(size) % &n;
+            let (mut b, mut c) = (n.clone(), b_0.clone());
+            let (mut u, mut w) = (Arbi::zero(), Arbi::one());
+            let mut u_is_neg = true;
+            for _ in 0..6 {
+                if b.size() < c.size() || b.is_zero() {
+                    break;
+                }
+                let mut cofactor = || match rng.gen_range(0..3) {
+                    0 => die.sample(&mut rng) >> (Digit::BITS - 3),
+                    1 => die.sample(&mut rng) >> (Digit::BITS / 2),
+                    _ => die.sample(&mut rng),
+                };
+                let cofactors = Cofactors {
+                    t: cofactor(),
+                    u: cofactor(),
+                    v: cofactor(),
+                    w: cofactor(),
+                    negated: rng.gen_range(0..2) == 1,
+                };
+                let (x_negated, y_negated) = linear_combinations(
+                    &mut x, &mut y, &b.vec, &c.vec, &cofactors,
+                );
+                // t b - u c and w c - v b, or the negatives of those
+                let mut row_1: Arbi = &b * cofactors.t - &c * cofactors.u;
+                let mut row_2: Arbi = &c * cofactors.w - &b * cofactors.v;
+                if cofactors.negated {
+                    row_1.negate_mut();
+                    row_2.negate_mut();
+                }
+                assert_eq!(x, row_1.vec);
+                assert_eq!(y, row_2.vec);
+                if row_1.is_zero() || row_2.is_zero() {
+                    continue;
+                }
+                assert_eq!(x_negated, row_1.is_negative());
+                assert_eq!(y_negated, row_2.is_negative());
+                if x_negated != y_negated {
+                    continue;
+                }
+                steps[x_negated as usize] += 1;
+
+                let exchanged = rng.gen_range(0..2) == 1;
+                core::mem::swap(&mut b.vec, &mut x);
+                core::mem::swap(&mut c.vec, &mut y);
+                if exchanged {
+                    core::mem::swap(&mut b, &mut c);
+                }
+                apply_to_cofactors(
+                    &mut u.vec,
+                    &mut w.vec,
+                    &mut u_is_neg,
+                    (&mut x_cofactor, &mut y_cofactor),
+                    &cofactors,
+                    x_negated,
+                    exchanged,
+                );
+
+                let (mut ub, mut wb): (Arbi, Arbi) = (&u * &b_0, &w * &b_0);
+                if u_is_neg {
+                    ub.negate_mut();
+                } else {
+                    wb.negate_mut();
+                }
+                assert_eq!(ub.rem_euclid_ref(&n), b.rem_euclid_ref(&n));
+                assert_eq!(wb.rem_euclid_ref(&n), c.rem_euclid_ref(&n));
+            }
+        }
+        assert!(steps[0] > 1000 && steps[1] > 1000);
     }
 
     #[test]
