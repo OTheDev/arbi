@@ -95,6 +95,7 @@ mod tests {
     #[cfg(not(target_pointer_width = "64"))]
     use crate::SQDigit;
     use crate::{SDDigit, SDigit};
+    use alloc::vec::Vec;
 
     pub fn gcdext(a: i128, b: i128) -> (i128, i128, i128) {
         if a == 0 && b == 0 {

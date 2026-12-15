@@ -755,7 +755,7 @@ mod tests {
 
     fn gcd_primitive<T>(mut a: T, mut b: T) -> T
     where
-        T: Copy + PartialEq + std::ops::Rem<Output = T> + Default,
+        T: Copy + PartialEq + core::ops::Rem<Output = T> + Default,
     {
         let zero = T::default();
         while b != zero {
@@ -768,7 +768,7 @@ mod tests {
 
     fn abs_primitive<T>(x: T) -> T
     where
-        T: Copy + PartialOrd + std::ops::Neg<Output = T> + Default,
+        T: Copy + PartialOrd + core::ops::Neg<Output = T> + Default,
     {
         if x < T::default() {
             -x
