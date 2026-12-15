@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 #[test]
 fn shr_matches_arbi() {
     let (mut rng, _) = get_seedable_rng();
-    for n in 1..=8 {
+    for n in (1..=17).chain([31, 32, 33, 64, 65, 97]) {
         for shift in 1..Digit::BITS {
             let a: Vec<Digit> = (0..n).map(|_| rng.gen()).collect();
             let mut a_arbi = Arbi::zero();

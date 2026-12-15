@@ -22,9 +22,20 @@ pub(crate) fn s_ishl(a: &mut [Digit], shift: u32) -> Digit {
     debug_assert!(shift > 0 && shift < Digit::BITS);
     debug_assert!(!a.is_empty());
 
+    const CHUNK: usize = 8;
     let compl = Digit::BITS - shift;
     let mut carry: Digit = 0;
-    for a_digit in a.iter_mut() {
+    let mut chunks = a.chunks_exact_mut(CHUNK);
+    if chunks.len() != 0 {
+        let mut old = [0 as Digit; CHUNK];
+        for chunk in &mut chunks {
+            old.copy_from_slice(chunk);
+            let out = s_shl(chunk, &old, shift);
+            chunk[0] |= carry;
+            carry = out;
+        }
+    }
+    for a_digit in chunks.into_remainder() {
         let tmp = *a_digit;
         *a_digit = (tmp << shift) | carry;
         carry = tmp >> compl;
