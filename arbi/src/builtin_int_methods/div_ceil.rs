@@ -1,3 +1,4 @@
+use crate::division::Rounding;
 use crate::Arbi;
 use core::cmp::Ordering;
 
@@ -32,6 +33,37 @@ impl Arbi {
             _ => self / rhs,
         }
     }
+
+    /// Calculates the quotient of `self` and `rhs`, rounding the result towards
+    /// positive infinity.
+    ///
+    /// # Panics
+    /// Panics if `rhs` is zero.
+    ///
+    /// # Examples
+    /// ```
+    /// use arbi::Arbi;
+    /// let (two, m_two) = (Arbi::from(2), Arbi::from(-2));
+    ///
+    /// let mut a = Arbi::from(7);
+    /// a.div_ceil_mut(&two);
+    /// assert_eq!(a, 4);
+    ///
+    /// let mut a = Arbi::from(7);
+    /// a.div_ceil_mut(&m_two);
+    /// assert_eq!(a, -3);
+    ///
+    /// let mut a = Arbi::from(-7);
+    /// a.div_ceil_mut(&two);
+    /// assert_eq!(a, -3);
+    ///
+    /// let mut a = Arbi::from(-7);
+    /// a.div_ceil_mut(&m_two);
+    /// assert_eq!(a, 4);
+    /// ```
+    pub fn div_ceil_mut(&mut self, rhs: &Self) {
+        Self::divide_assign(self, rhs, Rounding::Ceil);
+    }
 }
 
 #[cfg(test)]
@@ -39,6 +71,22 @@ mod tests {
     use crate::util::qdigit::get_uniform_sqdigit_die;
     use crate::util::test::{get_seedable_rng, get_uniform_die, Distribution};
     use crate::{Arbi, SDDigit, SDigit, SQDigit};
+
+    #[test]
+    fn in_place() {
+        for (a, b) in crate::util::test::division_operands() {
+            let mut x = a.clone();
+            x.div_ceil_mut(&b);
+            assert_eq!(x, a.div_ceil_ref(&b), "a = {}, b = {}", a, b);
+            assert!(!x.is_zero() || !x.is_negative());
+        }
+    }
+
+    #[test]
+    #[should_panic = "Division by zero attempt."]
+    fn div_ceil_mut_zero_divisor() {
+        Arbi::from(7).div_ceil_mut(&Arbi::zero());
+    }
 
     /* Interestingly, does not work; might have to do with how I256 handles
      * bit shifting */
