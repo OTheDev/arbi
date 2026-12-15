@@ -36,7 +36,7 @@ const POWMOD_MAX_WINDOW: u32 = 8;
 
 /// Arithmetic on residues modulo a fixed modulus with `n` digits. A residue is
 /// stored in exactly `n` digits.
-trait ResidueMul {
+pub(crate) trait ResidueMul {
     /// r <- a * b
     fn mul(&mut self, r: &mut [Digit], a: &[Digit], b: &[Digit]);
     /// r <- a^2
@@ -71,11 +71,17 @@ fn inverse_mod_base(b: Digit) -> Digit {
     x
 }
 
+/// µ = -N^{-1} mod β (m' in HAC), for odd N.
+pub(crate) fn s_montgomery_mu(N: &[Digit]) -> Digit {
+    // µ = -N^{-1} mod β only depends on N mod β
+    inverse_mod_base(N[0]).wrapping_neg()
+}
+
 /// Montgomery arithmetic modulo an odd N with n digits, for λ = β^n. See MCA
 /// Section 2.4.2.
 ///
 /// Residues in Montgomery form: A' = λ A mod N, fully reduced.
-struct Montgomery<'a> {
+pub(crate) struct Montgomery<'a> {
     /// N, odd, n digits
     N: &'a [Digit],
     /// µ = -N^{-1} mod β (m' in HAC)
@@ -88,14 +94,23 @@ struct Montgomery<'a> {
 }
 
 impl<'a> Montgomery<'a> {
-    fn new(N: &'a [Digit], interleaved: bool) -> Self {
+    pub(crate) fn new(N: &'a [Digit], interleaved: bool) -> Self {
+        Self::with_mu(N, s_montgomery_mu(N), interleaved)
+    }
+
+    /// `new()`, with µ = `s_montgomery_mu(N)` already computed.
+    pub(crate) fn with_mu(
+        N: &'a [Digit],
+        mu: Digit,
+        interleaved: bool,
+    ) -> Self {
         let n = N.len();
         debug_assert!(n >= 1 && N[0] & 1 == 1 && N[n - 1] != 0);
+        debug_assert_eq!(mu, s_montgomery_mu(N));
         Self {
             N,
             interleaved,
-            // µ = -N^{-1} mod β only depends on N mod β
-            mu: inverse_mod_base(N[0]).wrapping_neg(),
+            mu,
             C: vec![0; 2 * n],
             scratch: vec![
                 0;
@@ -161,6 +176,15 @@ impl<'a> Montgomery<'a> {
             R.copy_from_slice(R_low);
         }
     }
+
+    /// In: A, n digits, 0 <= A < N
+    /// Out: R = A β^{-n} mod N, 0 <= R < N
+    pub(crate) fn redc_residue(&mut self, R: &mut [Digit], A: &[Digit]) {
+        let n = self.N.len();
+        self.C[..n].copy_from_slice(A);
+        self.C[n..].fill(0);
+        self.redc(R);
+    }
 }
 
 impl Montgomery<'_> {
@@ -216,55 +240,68 @@ impl Montgomery<'_> {
     /// In: 0 <= x, y < m, m = self.N, m' = self.mu
     /// Out: r = A = x y R^{-1} mod m, 0 <= A < m
     fn mul_interleaved(&mut self, r: &mut [Digit], x: &[Digit], y: &[Digit]) {
-        let m = self.N;
-        let m_prime = self.mu;
-        let n = m.len();
-        debug_assert!(x.len() == n && y.len() == n && r.len() == n);
-        // 1. A <- 0. (Notation: A = (a_n a_{n-1} ... a_1 a_0)_b.)
+        let n = self.N.len();
         let A = &mut self.C[..=n];
-        A.fill(0);
-        // 2. For i from 0 to (n - 1) do the following:
-        for &x_i in x {
-            let x_i = x_i as DDigit;
-            // 2.1 u_i <- (a_0 + x_i y_0) m' mod b.
-            let t = A[0] as DDigit + x_i * y[0] as DDigit;
-            let u_i = (t as Digit).wrapping_mul(m_prime) as DDigit;
-            // 2.2 A <- (A + x_i y + u_i m) / b.
-            // With j as digit index
-            // k1 is the carry of a_j + x_i y_j + k1 (the carry "arising from
-            // the multiplication of a_j b_i")
-            // k2 is the carry of its low digit + u_i m_j + k2 (the carry "from
-            // the multiplication of m n_j").
-            // Each sum <= (b - 1) + (b - 1)^2 + (b - 1) = b^2 - 1.
-            // Digit j of A + x_i y + u_i m stored via a_{j-1} ("t[j-1] := S")
-            // (the division by b).
-            let mut k1 = (t >> Digit::BITS) as Digit;
-            let t = (t as Digit) as DDigit + u_i * m[0] as DDigit;
-            debug_assert_eq!(t as Digit, 0);
-            let mut k2 = (t >> Digit::BITS) as Digit;
-            for j in 1..n {
-                let t = A[j] as DDigit + x_i * y[j] as DDigit + k1 as DDigit;
-                k1 = (t >> Digit::BITS) as Digit;
-                let t = (t as Digit) as DDigit
-                    + u_i * m[j] as DDigit
-                    + k2 as DDigit;
-                k2 = (t >> Digit::BITS) as Digit;
-                A[j - 1] = t as Digit;
-            }
-            let t = A[n] as DDigit + k1 as DDigit + k2 as DDigit;
-            A[n - 1] = t as Digit;
-            A[n] = (t >> Digit::BITS) as Digit;
-        }
-        // 3. If A >= m then A <- A - m.
-        // From note 14.37, A < 2m - 1 ==> a_n <= 1
-        if A[n] != 0 || s_cmp_aligned(&A[..n], m) != Ordering::Less {
-            let borrow = s_sub_aligned(r, &A[..n], m);
-            debug_assert_eq!(borrow as Digit, A[n]);
-        } else {
-            r.copy_from_slice(&A[..n]);
-        }
-        // 4. Return(A).
+        s_mul_interleaved(A, x, y, self.N, self.mu);
+        r.copy_from_slice(&A[..n]);
     }
+}
+
+/// HAC Algorithm 14.36 Montgomery multiplication.
+///
+/// In: 0 <= x, y < m, each with n digits, m' = -m^{-1} mod b. A has n + 1
+/// digits.
+/// Out: A = x y R^{-1} mod m, 0 <= A < m, a_n = 0
+pub(crate) fn s_mul_interleaved(
+    A: &mut [Digit],
+    x: &[Digit],
+    y: &[Digit],
+    m: &[Digit],
+    m_prime: Digit,
+) {
+    let n = m.len();
+    debug_assert!(x.len() == n && y.len() == n && A.len() == n + 1);
+    // 1. A <- 0. (Notation: A = (a_n a_{n-1} ... a_1 a_0)_b.)
+    A.fill(0);
+    // 2. For i from 0 to (n - 1) do the following:
+    for &x_i in x {
+        let x_i = x_i as DDigit;
+        // 2.1 u_i <- (a_0 + x_i y_0) m' mod b.
+        let t = A[0] as DDigit + x_i * y[0] as DDigit;
+        let u_i = (t as Digit).wrapping_mul(m_prime) as DDigit;
+        // 2.2 A <- (A + x_i y + u_i m) / b.
+        // With j as digit index
+        // k1 is the carry of a_j + x_i y_j + k1 (the carry "arising from
+        // the multiplication of a_j b_i")
+        // k2 is the carry of its low digit + u_i m_j + k2 (the carry "from
+        // the multiplication of m n_j").
+        // Each sum <= (b - 1) + (b - 1)^2 + (b - 1) = b^2 - 1.
+        // Digit j of A + x_i y + u_i m stored via a_{j-1} ("t[j-1] := S")
+        // (the division by b).
+        let mut k1 = (t >> Digit::BITS) as Digit;
+        let t = (t as Digit) as DDigit + u_i * m[0] as DDigit;
+        debug_assert_eq!(t as Digit, 0);
+        let mut k2 = (t >> Digit::BITS) as Digit;
+        for j in 1..n {
+            let t = A[j] as DDigit + x_i * y[j] as DDigit + k1 as DDigit;
+            k1 = (t >> Digit::BITS) as Digit;
+            let t =
+                (t as Digit) as DDigit + u_i * m[j] as DDigit + k2 as DDigit;
+            k2 = (t >> Digit::BITS) as Digit;
+            A[j - 1] = t as Digit;
+        }
+        let t = A[n] as DDigit + k1 as DDigit + k2 as DDigit;
+        A[n - 1] = t as Digit;
+        A[n] = (t >> Digit::BITS) as Digit;
+    }
+    // 3. If A >= m then A <- A - m.
+    // From note 14.37, A < 2m - 1 ==> a_n <= 1
+    if A[n] != 0 || s_cmp_aligned(&A[..n], m) != Ordering::Less {
+        let borrow = s_isub_aligned(&mut A[..n], m);
+        debug_assert_eq!(borrow as Digit, A[n]);
+        A[n] = 0;
+    }
+    // 4. Return(A).
 }
 
 // MontgomeryMul(A', B') = (A' B') / λ mod N from MCA Section 2.4.2. Either
@@ -324,11 +361,7 @@ impl Classical {
     fn new(N: &[Digit]) -> Self {
         let n = N.len();
         debug_assert!(n >= 2 && N[n - 1] != 0);
-        let shift = N[n - 1].leading_zeros();
-        let mut N_shifted = N.to_vec();
-        if shift > 0 {
-            s_ishl(&mut N_shifted, shift);
-        }
+        let (N_shifted, shift) = s_normalized_modulus(N);
         Self {
             N_shifted,
             shift,
@@ -348,26 +381,53 @@ impl Classical {
     /// In: C = self.C, with 0 <= C < N^2
     /// Out: r = C mod N.
     fn reduce(&mut self, r: &mut [Digit]) {
-        let n = self.N_shifted.len();
-        // C < N^2 ==> 2^shift C < (2^shift N) N < β^n (2^shift N) ==> shifted
-        // C has 2n digits and the quotient has n digits (by normalized
-        // modulus).
-        if self.shift > 0 {
-            let out = s_ishl(&mut self.C, self.shift);
-            debug_assert_eq!(out, 0);
-        }
-        s_divrem(
-            &mut self.q,
+        s_reduce_by_division(
+            r,
             &mut self.C,
+            &mut self.q,
             &self.N_shifted,
+            self.shift,
             &mut self.div_scratch,
         );
-        // (2^shift C) mod (2^shift N) = 2^shift (C mod N)
-        if self.shift > 0 {
-            s_shr(r, &self.C[..n], self.shift);
-        } else {
-            r.copy_from_slice(&self.C[..n]);
-        }
+    }
+}
+
+/// 2^shift N with MSB set, and shift, for N with nonzero MSD
+pub(crate) fn s_normalized_modulus(N: &[Digit]) -> (Vec<Digit>, u32) {
+    let shift = N[N.len() - 1].leading_zeros();
+    let mut N_shifted = N.to_vec();
+    if shift > 0 {
+        s_ishl(&mut N_shifted, shift);
+    }
+    (N_shifted, shift)
+}
+
+/// In: C (2n digits), with 0 <= C < N^2. N_shifted = 2^shift N (n >= 2 digits,
+///     MSB set). q has n + 1 digit, div_scratch has `divrem_scratch_size(n, n)`
+///     digits.
+/// Out: r = C mod N (n digits).
+pub(crate) fn s_reduce_by_division(
+    r: &mut [Digit],
+    C: &mut [Digit],
+    q: &mut [Digit],
+    N_shifted: &[Digit],
+    shift: u32,
+    div_scratch: &mut [Digit],
+) {
+    let n = N_shifted.len();
+    // C < N^2 ==> 2^shift C < (2^shift N) N < β^n (2^shift N) ==> shifted
+    // C has 2n digits and the quotient has n digits (by normalized
+    // modulus).
+    if shift > 0 {
+        let out = s_ishl(C, shift);
+        debug_assert_eq!(out, 0);
+    }
+    s_divrem(q, C, N_shifted, div_scratch);
+    // (2^shift C) mod (2^shift N) = 2^shift (C mod N)
+    if shift > 0 {
+        s_shr(r, &C[..n], shift);
+    } else {
+        r.copy_from_slice(&C[..n]);
     }
 }
 
@@ -392,7 +452,8 @@ impl ResidueMul for Classical {
 /// B/2 <= 2^k d < B. Alg. 7 can then be applied to the shifted operands 2^k U
 /// and 2^k d. The quotient is unchanged by this transformation, while the
 /// resulting remainder has to be shifted k bits right at the end."
-struct SingleDigit {
+#[derive(Clone, Copy)]
+pub(crate) struct SingleDigit {
     /// d = 2^k N, B/2 <= d < B
     d: Digit,
     /// v = RECIPROCAL_WORD(d)
@@ -402,7 +463,7 @@ struct SingleDigit {
 }
 
 impl SingleDigit {
-    fn new(N: Digit) -> Self {
+    pub(crate) fn new(N: Digit) -> Self {
         debug_assert!(N != 0);
         let k = N.leading_zeros();
         let d = N << k;
@@ -415,7 +476,7 @@ impl SingleDigit {
 
     /// a b mod N, for a, b < N
     #[inline]
-    fn mulmod(&self, a: Digit, b: Digit) -> Digit {
+    pub(crate) fn mulmod(&self, a: Digit, b: Digit) -> Digit {
         // <u_1, u_0> = 2^k a b. a b < N^2 ==> 2^k a b < d N < d B ==>
         // u_1 < d (which DIV2BY1 needs).
         let u = ((a as DDigit) * (b as DDigit)) << self.k;
@@ -758,7 +819,7 @@ fn s_powmod_even(a: &[Digit], e: &[Digit], n: &[Digit]) -> Vec<Digit> {
 
 /// Bit `i` of `e`.
 #[inline]
-fn s_test_bit(e: &[Digit], i: BitCount) -> bool {
+pub(crate) fn s_test_bit(e: &[Digit], i: BitCount) -> bool {
     let digit_idx = (i / Digit::BITS as BitCount) as usize;
     (e[digit_idx] >> (i % Digit::BITS as BitCount) as u32) & 1 != 0
 }
@@ -890,7 +951,7 @@ fn s_pow_sliding_window_with<M: ResidueMul>(
 
 /// `s_pow_sliding_window_with()` but with window size k selected via
 /// `window_size()` with number of bits of e as the argument.
-fn s_pow_sliding_window<M: ResidueMul>(
+pub(crate) fn s_pow_sliding_window<M: ResidueMul>(
     ctx: &mut M,
     g: &[Digit],
     e: &[Digit],
@@ -919,7 +980,7 @@ fn s_longest_bitstring(e: &[Digit], i: BitCount, k: u32) -> (BitCount, usize) {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Reduction {
+pub(crate) enum Reduction {
     SingleDigit,
     /// `interleaved` uses HAC 14.36 Montgomery multiplication then REDC.
     Montgomery {
@@ -931,7 +992,7 @@ enum Reduction {
 }
 
 impl Reduction {
-    fn choose(modulus: &[Digit]) -> Self {
+    pub(crate) fn choose(modulus: &[Digit]) -> Self {
         let n = modulus.len();
         if n == 1 {
             Reduction::SingleDigit
@@ -955,7 +1016,7 @@ impl Reduction {
 }
 
 /// r = u mod v, with v.len() digits.
-fn s_rem_padded(u: &[Digit], v: &[Digit]) -> Vec<Digit> {
+pub(crate) fn s_rem_padded(u: &[Digit], v: &[Digit]) -> Vec<Digit> {
     let mut q = Arbi::zero();
     let mut r = Arbi::zero();
     Arbi::ddivide(&mut q, &mut r, u, v, false, false);
@@ -965,7 +1026,7 @@ fn s_rem_padded(u: &[Digit], v: &[Digit]) -> Vec<Digit> {
 
 /// Return a^e mod N (trimmed)
 /// Assumed a, e, N >= 1, each with nonzero MSD
-fn s_powmod(
+pub(crate) fn s_powmod(
     a: &[Digit],
     e: &[Digit],
     modulus: &[Digit],
