@@ -35,7 +35,7 @@ dependencies = [
 
 [[package]]
 name = "arbi"
-version = "0.9.3"
+version = "0.9.4"
 dependencies = [
  "alloy-primitives",
  "rand 0.8.8",
