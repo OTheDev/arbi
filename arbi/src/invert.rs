@@ -47,44 +47,9 @@ impl Arbi {
             // Modulus is -1 or 1
             return Some(Self::zero());
         }
-        // TODO: analyze how we can minimize allocations
-        /* Assumes m > 1 */
-        let (mut q, mut r) = (Arbi::zero(), Arbi::zero());
-        let mut a = self.clone();
-        let mut s = Self::one();
-        let mut t = Self::zero();
-        let mut m = modulus.clone();
-        while !m.is_zero() {
-            // Floor division, treating m as positive
-            Self::fddivide(&mut q, &mut r, &a.vec, &m.vec, a.signum(), 1);
-            a = m;
-            m = core::mem::take(&mut r);
-            let nt = s - core::mem::take(&mut q) * &t;
-            s = t;
-            t = nt;
-        }
-        if a != 1 {
-            // Inverse does not exist
-            return None;
-        }
-        /* At this point, s is an inverse to self modulo |modulus| such that
-         * |s| < |modulus|. Now adjust for potentially negative modulus
-         */
-        // NOTE: If we are happy with 0 <= |r| < |modulus|, just return this:
-        // match (modulus.is_negative(), s.is_negative()) {
-        //     (true, false) | (false, true) => Some(s + modulus),
-        //     _ => Some(s),
-        // }
-        // However, we want 0 <= r < |modulus|.
-        let mut x = s % modulus;
-        if x.is_negative() {
-            if modulus.is_negative() {
-                x -= modulus;
-            } else {
-                x += modulus;
-            }
-        }
-        Some(x)
+        let n = modulus.abs_ref();
+        let b = self.rem_euclid_ref(&n);
+        Self::invert_double_digit(b, &n)
     }
 }
 
@@ -251,6 +216,129 @@ mod tests {
                 arbi_a.invert_ref(&arbi_m).unwrap_or(Arbi::neg_one()),
                 modinv(a, m).unwrap_or(-1)
             );
+        }
+    }
+
+    fn check(a: &Arbi, m: &Arbi) {
+        let abs_m = m.abs_ref();
+        match a.invert_ref(m) {
+            Some(inverse) => {
+                assert!(!inverse.is_negative() && inverse < abs_m);
+                let product = (a * &inverse).rem_euclid_ref(&abs_m);
+                if abs_m == 1 {
+                    assert_eq!(inverse, 0);
+                } else {
+                    assert_eq!(product, 1, "a = {}, m = {}", a, m);
+                }
+            }
+            None => {
+                assert_ne!(a.gcd_ref(m), 1, "a = {}, m = {}", a, m);
+            }
+        }
+    }
+
+    fn check_signs(a: &Arbi, m: &Arbi) {
+        if m.is_zero() {
+            return;
+        }
+        let (ma, mm) = (a.negate_ref(), m.negate_ref());
+        check(a, m);
+        check(&ma, m);
+        check(a, &mm);
+        check(&ma, &mm);
+    }
+
+    #[test]
+    fn random_sizes() {
+        use crate::util::test::random_arbi;
+        use crate::Digit;
+        let bits = Digit::BITS as usize;
+        let sizes = [
+            1,
+            bits - 1,
+            bits,
+            bits + 1,
+            2 * bits - 1,
+            2 * bits,
+            2 * bits + 1,
+            3 * bits,
+            3 * bits + 9,
+            4 * bits,
+            7 * bits + 5,
+            16 * bits,
+            33 * bits + 1,
+            100 * bits,
+        ];
+        for &size_a in &sizes {
+            for &size_m in &sizes {
+                for _ in 0..40 {
+                    let a = random_arbi(size_a);
+                    let m = random_arbi(size_m);
+                    check_signs(&a, &m);
+                    check_signs(&a, &(m.clone() | Arbi::one()));
+                    check_signs(&a, &(Arbi::one() << size_m));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn common_factors() {
+        use crate::util::test::random_arbi;
+        use crate::Digit;
+        let bits = Digit::BITS as usize;
+        for &size in &[bits, 2 * bits, 3 * bits + 3, 20 * bits] {
+            for &size_g in &[2, bits / 2, bits, 2 * bits + 1] {
+                for _ in 0..40 {
+                    let g = random_arbi(size_g);
+                    let a = random_arbi(size) * &g;
+                    let m = random_arbi(size) * &g;
+                    check_signs(&a, &m);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn near_the_modulus_and_near_powers_of_the_base() {
+        use crate::util::test::random_arbi;
+        use crate::Digit;
+        let bits = Digit::BITS as usize;
+        for &size in &[bits, 2 * bits, 3 * bits, 5 * bits, 40 * bits] {
+            let power: Arbi = Arbi::one() << size;
+            for m in [&power - 1, &power + 1, &power - 3, &power + 3] {
+                for _ in 0..20 {
+                    check_signs(&random_arbi(size), &m);
+                }
+                for d in 1..20 {
+                    check_signs(&(&m - d), &m);
+                    check_signs(&(&m + d), &m);
+                    check_signs(&Arbi::from(d), &m);
+                }
+                check_signs(&Arbi::zero(), &m);
+                check_signs(&m, &m);
+            }
+            for _ in 0..20 {
+                let m = random_arbi(size) | Arbi::one();
+                for d in 1..20 {
+                    check_signs(&(&m - d), &m);
+                    check_signs(&((&m >> 1usize) + d), &m);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn long_operands() {
+        use crate::util::test::random_arbi;
+        for &(size_a, size_m) in
+            &[(20000, 20000), (5000, 30000), (30000, 5000), (60000, 60001)]
+        {
+            for _ in 0..3 {
+                let a = random_arbi(size_a);
+                let m = random_arbi(size_m) | Arbi::one();
+                check_signs(&a, &m);
+            }
         }
     }
 }
