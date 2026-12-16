@@ -35,17 +35,20 @@ dependencies = [
 
 [[package]]
 name = "arbi"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ea9ce64986a74f37bff6a5a9b1c97494dbeac83299dfa74ebc4f513fba87e5a2"
+
+[[package]]
+name = "arbi"
 version = "0.9.5"
 dependencies = [
  "alloy-primitives",
  "rand 0.8.8",
+ "serde_core",
+ "serde_json",
+ "serde_test",
 ]
-
-[[package]]
-name = "arbi"
-version = "0.7.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ea9ce64986a74f37bff6a5a9b1c97494dbeac83299dfa74ebc4f513fba87e5a2"
 
 [[package]]
 name = "ark-ff"
@@ -410,7 +413,7 @@ dependencies = [
 name = "fibonacci"
 version = "0.1.0"
 dependencies = [
- "arbi 0.7.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "arbi 0.7.0",
 ]
 
 [[package]]
@@ -909,6 +912,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "ryu"
+version = "1.0.20"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "28d3b2b1366ec20994f1fd18c3c594f05c5dd4bc44d8bb0c1c632c8d6829481f"
+
+[[package]]
 name = "semver"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -960,6 +969,28 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "serde_json"
+version = "1.0.145"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "402a6f66d8c709116cf22f558eab210f5a50187f702eb4d7e5ef38d9a7f1c79c"
+dependencies = [
+ "itoa",
+ "memchr",
+ "ryu",
+ "serde",
+ "serde_core",
+]
+
+[[package]]
+name = "serde_test"
+version = "1.0.177"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7f901ee573cab6b3060453d2d5f0bae4e6d628c23c0a962ff9b5f1d7c8d4f1ed"
+dependencies = [
+ "serde",
 ]
 
 [[package]]
