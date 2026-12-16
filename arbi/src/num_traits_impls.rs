@@ -387,20 +387,16 @@ impl ToPrimitive for Arbi {
         to_usize -> usize => checked_to_usize,
     );
 
-    // TODO: these are not correctly rounded.
-    // - `Arbi::to_f64()`
-    // - `to_f32()` below rounds twice (to an `f64`, then to an `f32`)
-
     /// Equivalent to `Some(`[`Arbi::to_f64()`]`)`.
     #[inline]
     fn to_f64(&self) -> Option<f64> {
         Some(Arbi::to_f64(self))
     }
 
-    /// The result of [`Arbi::to_f64()`], converted to an `f32`.
+    /// Equivalent to `Some(`[`Arbi::to_f32()`]`)`.
     #[inline]
     fn to_f32(&self) -> Option<f32> {
-        Some(Arbi::to_f64(self) as f32)
+        Some(Arbi::to_f32(self))
     }
 }
 
@@ -886,9 +882,13 @@ mod tests {
         let (mut rng, _) = get_seedable_rng();
         for _ in 0..500 {
             let x = random_signed(&mut rng, 1200);
-            let expected = Arbi::to_f64(&x);
-            assert_eq!(ToPrimitive::to_f64(&x), Some(expected));
-            assert_eq!(ToPrimitive::to_f32(&x), Some(expected as f32));
+            assert_eq!(ToPrimitive::to_f64(&x), Some(Arbi::to_f64(&x)));
+            assert_eq!(ToPrimitive::to_f32(&x), Some(Arbi::to_f32(&x)));
+
+            let v = random_i128(&mut rng);
+            let x = Arbi::from(v);
+            assert_eq!(ToPrimitive::to_f64(&x), ToPrimitive::to_f64(&v));
+            assert_eq!(ToPrimitive::to_f32(&x), ToPrimitive::to_f32(&v));
         }
         // Exactly representable
         for v in [0_i64, 1, -1, 1 << 23, -(1 << 24), 7654321] {

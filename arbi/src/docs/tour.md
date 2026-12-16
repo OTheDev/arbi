@@ -270,18 +270,20 @@ Methods
 
 ## To Float
 
-Convert an [`Arbi`] integer to a floating-point value using the [`Arbi::to_f64()`]
-method:
+Convert an [`Arbi`] integer to a floating-point value using the
+[`Arbi::to_f64()`] and [`Arbi::to_f32()`] methods.
 
 ```rust
 use arbi::{Arbi, Pow};
 
 let a = Arbi::from(-987654321);
 assert_eq!(a.to_f64(), -987654321.0);
+assert_eq!(a.to_f32(), -987654321_i32 as f32);
 
 let b = Arbi::from(1_u64 << 32);
 assert_ne!((&b).pow(31_usize).to_f64(), f64::INFINITY);
 assert_eq!((&b).pow(32_usize).to_f64(), f64::INFINITY);
+assert_eq!((&b).pow(4_usize).to_f32(), f32::INFINITY);
 ```
 
 ## Exponentiation
