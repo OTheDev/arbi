@@ -14,15 +14,15 @@
 
 - **No dependencies** by default.
 
-  If you need to generate random integers, enable the `rand` feature, which
-  depends on the [rand](https://docs.rs/rand/latest/rand/) crate.
+  - Enable the `rand` feature if you need to generate random integers. It
+    depends on the [rand](https://docs.rs/rand/latest/rand/) crate.
 
-  If you need to serialize and deserialize integers, enable the `serde`
-  feature.
+  - Enable the `serde` feature if you need to serialize and deserialize
+    integers using [serde](https://docs.rs/serde/latest/serde/).
 
-  If you need to use integers with generic code written against the
-  [num-traits](https://docs.rs/num-traits/latest/num_traits/) traits, enable
-  the `num-traits` feature.
+  - Enable the `num-traits` feature if you need to use integers with generic
+    code written against the
+    [num-traits](https://docs.rs/num-traits/latest/num_traits/) traits.
 
 - **`no_std`**.
 
