@@ -25,7 +25,7 @@ jobs:
     - uses: actions/checkout@v4
     - run: rustup update stable && rustup override set stable
     - run: cargo build --verbose
-    - run: cargo test --verbose --features "std,rand,serde"
+    - run: cargo test --verbose --features "std,rand,serde,num-traits"
 
   rust-stable-build-and-test-32-bit:
     runs-on: ubuntu-latest
@@ -35,7 +35,7 @@ jobs:
     - run: rustup target add i686-unknown-linux-gnu
     - run: sudo apt-get update && sudo apt-get install -y gcc-multilib
     - run: cargo build --verbose --target i686-unknown-linux-gnu
-    - run: cargo test --verbose --target i686-unknown-linux-gnu --features "std,rand,serde"
+    - run: cargo test --verbose --target i686-unknown-linux-gnu --features "std,rand,serde,num-traits"
 
   rust-1point65-build-and-test:
     runs-on: ${{ matrix.os }}
@@ -57,4 +57,4 @@ jobs:
     # then check `cargo +1.65.0 test --locked` passes.
     - run: cp Cargo-msrv.lock Cargo.lock
     - run: cargo build --verbose --locked
-    - run: cargo test --verbose --locked --features "std,rand,serde"
+    - run: cargo test --verbose --locked --features "std,rand,serde,num-traits"

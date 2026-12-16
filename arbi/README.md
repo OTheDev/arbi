@@ -20,6 +20,10 @@
   If you need to serialize and deserialize integers, enable the `serde`
   feature.
 
+  If you need to use integers with generic code written against the
+  [num-traits](https://docs.rs/num-traits/latest/num_traits/) traits, enable
+  the `num-traits` feature.
+
 - **`no_std`**.
 
   This crate is `no_std` and utilizes the [`alloc`](https://doc.rust-lang.org/1.82.0/alloc/index.html) crate for dynamic memory allocation.

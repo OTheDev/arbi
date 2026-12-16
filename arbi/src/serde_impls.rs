@@ -8,8 +8,8 @@ use serde_core::de::{self, Deserialize, Deserializer, SeqAccess, Visitor};
 use serde_core::ser::{Serialize, Serializer};
 
 impl Arbi {
-    fn to_le_bytes_signed_minimal(&self) -> Vec<u8> {
-        let mut bytes = self.to_le_bytes_signed();
+    fn to_le_bytes_nonempty(&self) -> Vec<u8> {
+        let mut bytes = self.to_le_bytes();
         if bytes.is_empty() {
             bytes.push(0);
         }
@@ -23,7 +23,7 @@ impl Arbi {
 ///   [`Display`](core::fmt::Display). For example, `"-1234"`.
 /// - Compact formats (Postcard, ...): the shortest two's complement
 ///   representation in little-endian bytes, as produced by
-///   [`Arbi::to_le_bytes_signed()`], except that zero is `[0x00]`.
+///   [`Arbi::to_le_bytes()`], except that zero is `[0x00]`.
 ///
 /// Both are independent of the platform.
 ///
@@ -48,7 +48,7 @@ impl Serialize for Arbi {
         if serializer.is_human_readable() {
             serializer.collect_str(self)
         } else {
-            serializer.serialize_bytes(&self.to_le_bytes_signed_minimal())
+            serializer.serialize_bytes(&self.to_le_bytes_nonempty())
         }
     }
 }
@@ -107,7 +107,7 @@ impl<'de> Visitor<'de> for CompactVisitor {
     where
         E: de::Error,
     {
-        Ok(Arbi::from_le_bytes_signed(v))
+        Ok(Arbi::from_le_bytes(v))
     }
 
     fn visit_seq<A>(self, seq: A) -> Result<Self::Value, A::Error>
@@ -115,7 +115,7 @@ impl<'de> Visitor<'de> for CompactVisitor {
         A: SeqAccess<'de>,
     {
         let bytes = Vec::<u8>::deserialize(SeqAccessDeserializer::new(seq))?;
-        Ok(Arbi::from_le_bytes_signed(&bytes))
+        Ok(Arbi::from_le_bytes(&bytes))
     }
 }
 
@@ -263,7 +263,7 @@ mod tests {
     #[test]
     fn compact_is_minimal_and_round_trips() {
         for x in edge_cases().into_iter().chain(random_cases()) {
-            let bytes = x.to_le_bytes_signed_minimal();
+            let bytes = x.to_le_bytes_nonempty();
 
             // Decodes to same value
             assert_eq!(decode_reference(&bytes), x, "{:?}", bytes);
@@ -295,7 +295,7 @@ mod tests {
         let (mut rng, _) = get_seedable_rng();
         for _ in 0..2000 {
             let v: i128 = rng.gen::<i128>() >> rng.gen_range(0..128);
-            let bytes = Arbi::from(v).to_le_bytes_signed_minimal();
+            let bytes = Arbi::from(v).to_le_bytes_nonempty();
             assert!(bytes.len() <= 16);
             // Sign extend
             let mut buf = if v < 0 { [0xff; 16] } else { [0x00; 16] };
@@ -307,8 +307,7 @@ mod tests {
     #[test]
     fn compact_deserializes_every_bytes_flavor() {
         for x in edge_cases() {
-            let bytes: &'static [u8] =
-                leak(x.to_le_bytes_signed_minimal().into());
+            let bytes: &'static [u8] = leak(x.to_le_bytes_nonempty().into());
             let x = x.compact();
             assert_de_tokens(&x, &[Token::Bytes(bytes)]);
             assert_de_tokens(&x, &[Token::BorrowedBytes(bytes)]);
@@ -341,7 +340,7 @@ mod tests {
         );
 
         for x in edge_cases() {
-            let minimal = x.to_le_bytes_signed_minimal();
+            let minimal = x.to_le_bytes_nonempty();
             let sign_byte = if x.is_negative() { 0xff } else { 0x00 };
             for extra in 1..=(2 * core::mem::size_of::<Digit>() + 1) {
                 let mut bytes = minimal.clone();
@@ -582,7 +581,7 @@ mod tests {
         let json = serde_json::to_string(&x).unwrap();
         assert_eq!(serde_json::from_str::<Arbi>(&json).unwrap(), x);
 
-        let bytes = x.to_le_bytes_signed_minimal();
+        let bytes = x.to_le_bytes_nonempty();
         assert_eq!(bytes.len(), 100_000 / 8 + 1);
         assert_tokens(&x.compact(), &[Token::Bytes(leak(bytes.into()))]);
     }
