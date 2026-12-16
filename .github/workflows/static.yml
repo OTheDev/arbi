@@ -5,11 +5,13 @@ on:
     branches: [ main ]
     paths:
       - 'arbi/**'
+      - 'Cargo-msrv.lock'
       - '.github/workflows/static.yml'
   pull_request:
     branches: [ main ]
     paths:
       - 'arbi/**'
+      - 'Cargo-msrv.lock'
       - '.github/workflows/static.yml'
   workflow_dispatch:
 
@@ -19,11 +21,11 @@ jobs:
     steps:
     - uses: actions/checkout@v4
     - run: rustup update stable && rustup override set stable
-    - run: cargo clippy --features "std,rand" -- -D warnings
+    - run: cargo clippy --features "std,rand,serde" -- -D warnings
     # 32-bit target
     - run: |
         rustup target add i686-unknown-linux-gnu
-        cargo clippy --features "std,rand" --target i686-unknown-linux-gnu -- -D warnings
+        cargo clippy --features "std,rand,serde" --target i686-unknown-linux-gnu -- -D warnings
     - run: |
         cargo install cargo-audit
         cargo audit
@@ -40,4 +42,7 @@ jobs:
     - run: |
         rustup toolchain install 1.65.0 && rustup override set 1.65.0
         rustup component add clippy
-    - run: cargo clippy --features "std,rand" -- -D warnings
+    # Dependencies are pinned to versions that support Rust 1.65. See test.yml
+    # for how to regenerate Cargo-msrv.lock.
+    - run: cp Cargo-msrv.lock Cargo.lock
+    - run: cargo clippy --locked --features "std,rand,serde" -- -D warnings

@@ -49,6 +49,8 @@ mod ops;
 mod powmod;
 mod random;
 mod right_shift;
+#[cfg(feature = "serde")]
+mod serde_impls;
 mod sign;
 mod size;
 mod to_double;

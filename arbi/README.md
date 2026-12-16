@@ -17,6 +17,9 @@
   If you need to generate random integers, enable the `rand` feature, which
   depends on the [rand](https://docs.rs/rand/latest/rand/) crate.
 
+  If you need to serialize and deserialize integers, enable the `serde`
+  feature.
+
 - **`no_std`**.
 
   This crate is `no_std` and utilizes the [`alloc`](https://doc.rust-lang.org/1.82.0/alloc/index.html) crate for dynamic memory allocation.
