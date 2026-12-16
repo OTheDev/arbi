@@ -22,6 +22,7 @@ version = "0.9.5"
 rust-version = "1.65"
 
 [dependencies]
+num-traits = { version = "0.2.19", optional = true, default-features = false }
 rand = { version = "0.8.5", optional = true }
 serde_core = { version = "1.0.220", optional = true, default-features = false, features = ["alloc"] }
 
@@ -37,7 +38,8 @@ rustdoc-args = ["--html-in-header", "./doc/header.html", "--cfg", "docsrs"]
 all-features = true
 
 [features]
-std = ["serde_core?/std"] # for std::error::Error implementations only
+std = ["num-traits?/std", "serde_core?/std"] # for std::error::Error implementations only
 rand = ["dep:rand"] # for random number generation
+num-traits = ["dep:num-traits"] # for implementations of num-traits traits
 serde = ["dep:serde_core"] # for Serialize and Deserialize implementations
 nightly = [] # for nightly bench, dev only

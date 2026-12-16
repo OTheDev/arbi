@@ -71,16 +71,19 @@ impl Arbi {
     /// use arbi::Arbi;
     ///
     /// let a = Arbi::from(0x1234567890123456_u64);
-    /// assert_eq!(a.to_le_bytes(), 0x1234567890123456_u64.to_le_bytes());
+    /// assert_eq!(
+    ///     a.to_le_bytes_magnitude(),
+    ///     0x1234567890123456_u64.to_le_bytes()
+    /// );
     ///
-    /// assert_eq!(Arbi::from(0x1234).to_le_bytes(), [0x34, 0x12]);
-    /// assert_eq!(Arbi::from(-0x1234).to_le_bytes(), [0x34, 0x12]);
-    /// assert!(Arbi::zero().to_le_bytes().is_empty());
+    /// assert_eq!(Arbi::from(0x1234).to_le_bytes_magnitude(), [0x34, 0x12]);
+    /// assert_eq!(Arbi::from(-0x1234).to_le_bytes_magnitude(), [0x34, 0x12]);
+    /// assert!(Arbi::zero().to_le_bytes_magnitude().is_empty());
     /// ```
     ///
     /// ## Complexity
     /// \\( O(n) \\)
-    pub fn to_le_bytes(&self) -> Vec<u8> {
+    pub fn to_le_bytes_magnitude(&self) -> Vec<u8> {
         let mut bytes = Vec::with_capacity(self.magnitude_bytes());
         self.extend_with_magnitude_le(&mut bytes);
         bytes
@@ -96,16 +99,19 @@ impl Arbi {
     /// use arbi::Arbi;
     ///
     /// let a = Arbi::from(0x1234567890123456_u64);
-    /// assert_eq!(a.to_be_bytes(), 0x1234567890123456_u64.to_be_bytes());
+    /// assert_eq!(
+    ///     a.to_be_bytes_magnitude(),
+    ///     0x1234567890123456_u64.to_be_bytes()
+    /// );
     ///
-    /// assert_eq!(Arbi::from(0x1234).to_be_bytes(), [0x12, 0x34]);
-    /// assert_eq!(Arbi::from(-0x1234).to_be_bytes(), [0x12, 0x34]);
-    /// assert!(Arbi::zero().to_be_bytes().is_empty());
+    /// assert_eq!(Arbi::from(0x1234).to_be_bytes_magnitude(), [0x12, 0x34]);
+    /// assert_eq!(Arbi::from(-0x1234).to_be_bytes_magnitude(), [0x12, 0x34]);
+    /// assert!(Arbi::zero().to_be_bytes_magnitude().is_empty());
     /// ```
     ///
     /// ## Complexity
     /// \\( O(n) \\)
-    pub fn to_be_bytes(&self) -> Vec<u8> {
+    pub fn to_be_bytes_magnitude(&self) -> Vec<u8> {
         let mut bytes = Vec::with_capacity(self.magnitude_bytes());
         self.extend_with_magnitude_be(&mut bytes);
         bytes
@@ -121,25 +127,22 @@ impl Arbi {
     /// use arbi::Arbi;
     ///
     /// let a = Arbi::from(-0x1234567890123456_i64);
-    /// assert_eq!(
-    ///     a.to_le_bytes_signed(),
-    ///     (-0x1234567890123456_i64).to_le_bytes()
-    /// );
+    /// assert_eq!(a.to_le_bytes(), (-0x1234567890123456_i64).to_le_bytes());
     ///
-    /// assert_eq!(Arbi::from(-0x70).to_le_bytes_signed(), [0x90]);
+    /// assert_eq!(Arbi::from(-0x70).to_le_bytes(), [0x90]);
     /// // An extra byte holds the sign bit when needed
-    /// assert_eq!(Arbi::from(0x90).to_le_bytes_signed(), [0x90, 0x00]);
-    /// assert_eq!(Arbi::from(-0x90).to_le_bytes_signed(), [0x70, 0xff]);
-    /// assert!(Arbi::zero().to_le_bytes_signed().is_empty());
+    /// assert_eq!(Arbi::from(0x90).to_le_bytes(), [0x90, 0x00]);
+    /// assert_eq!(Arbi::from(-0x90).to_le_bytes(), [0x70, 0xff]);
+    /// assert!(Arbi::zero().to_le_bytes().is_empty());
     ///
     /// // Round trip
     /// let b = Arbi::from(u64::MAX);
-    /// assert_eq!(Arbi::from_le_bytes_signed(&b.to_le_bytes_signed()), b);
+    /// assert_eq!(Arbi::from_le_bytes(&b.to_le_bytes()), b);
     /// ```
     ///
     /// ## Complexity
     /// \\( O(n) \\)
-    pub fn to_le_bytes_signed(&self) -> Vec<u8> {
+    pub fn to_le_bytes(&self) -> Vec<u8> {
         let sign_bytes = usize::from(self.add_sign_byte());
         let mut bytes = Vec::with_capacity(self.magnitude_bytes() + sign_bytes);
         self.extend_with_magnitude_le(&mut bytes);
@@ -160,25 +163,22 @@ impl Arbi {
     /// use arbi::Arbi;
     ///
     /// let a = Arbi::from(-0x1234567890123456_i64);
-    /// assert_eq!(
-    ///     a.to_be_bytes_signed(),
-    ///     (-0x1234567890123456_i64).to_be_bytes()
-    /// );
+    /// assert_eq!(a.to_be_bytes(), (-0x1234567890123456_i64).to_be_bytes());
     ///
-    /// assert_eq!(Arbi::from(-0x70).to_be_bytes_signed(), [0x90]);
+    /// assert_eq!(Arbi::from(-0x70).to_be_bytes(), [0x90]);
     /// // An extra byte holds the sign bit when needed
-    /// assert_eq!(Arbi::from(0x90).to_be_bytes_signed(), [0x00, 0x90]);
-    /// assert_eq!(Arbi::from(-0x90).to_be_bytes_signed(), [0xff, 0x70]);
-    /// assert!(Arbi::zero().to_be_bytes_signed().is_empty());
+    /// assert_eq!(Arbi::from(0x90).to_be_bytes(), [0x00, 0x90]);
+    /// assert_eq!(Arbi::from(-0x90).to_be_bytes(), [0xff, 0x70]);
+    /// assert!(Arbi::zero().to_be_bytes().is_empty());
     ///
     /// // Round trip
     /// let b = Arbi::from(u64::MAX);
-    /// assert_eq!(Arbi::from_be_bytes_signed(&b.to_be_bytes_signed()), b);
+    /// assert_eq!(Arbi::from_be_bytes(&b.to_be_bytes()), b);
     /// ```
     ///
     /// ## Complexity
     /// \\( O(n) \\)
-    pub fn to_be_bytes_signed(&self) -> Vec<u8> {
+    pub fn to_be_bytes(&self) -> Vec<u8> {
         let sign_bytes = usize::from(self.add_sign_byte());
         let mut bytes = Vec::with_capacity(self.magnitude_bytes() + sign_bytes);
         bytes.resize(sign_bytes, 0);
@@ -192,14 +192,38 @@ impl Arbi {
     /// Returns the absolute value of this integer as a byte [`Vec`] in native
     /// byte order, without leading zeros.
     ///
-    /// See [`Arbi::to_le_bytes()`] and [`Arbi::to_be_bytes()`].
+    /// See [`Arbi::to_le_bytes_magnitude()`] and
+    /// [`Arbi::to_be_bytes_magnitude()`].
     ///
     /// # Examples
     /// ```
     /// use arbi::Arbi;
     ///
     /// let a = Arbi::from(0x1234567890123456_i64);
-    /// assert_eq!(a.to_ne_bytes(), 0x1234567890123456_i64.to_ne_bytes());
+    /// assert_eq!(
+    ///     a.to_ne_bytes_magnitude(),
+    ///     0x1234567890123456_i64.to_ne_bytes()
+    /// );
+    /// ```
+    pub fn to_ne_bytes_magnitude(&self) -> Vec<u8> {
+        if cfg!(target_endian = "big") {
+            self.to_be_bytes_magnitude()
+        } else {
+            self.to_le_bytes_magnitude()
+        }
+    }
+
+    /// Returns the shortest two's complement representation of this integer
+    /// as a byte [`Vec`] in native byte order.
+    ///
+    /// See [`Arbi::to_le_bytes()`] and [`Arbi::to_be_bytes()`].
+    ///
+    /// # Examples
+    /// ```
+    /// use arbi::Arbi;
+    ///
+    /// let a = Arbi::from(-0x1234567890123456_i64);
+    /// assert_eq!(a.to_ne_bytes(), (-0x1234567890123456_i64).to_ne_bytes());
     /// ```
     pub fn to_ne_bytes(&self) -> Vec<u8> {
         if cfg!(target_endian = "big") {
@@ -209,27 +233,31 @@ impl Arbi {
         }
     }
 
-    /// Returns the shortest two's complement representation of this integer
-    /// as a byte [`Vec`] in native byte order.
-    ///
-    /// See [`Arbi::to_le_bytes_signed()`] and [`Arbi::to_be_bytes_signed()`].
-    ///
-    /// # Examples
-    /// ```
-    /// use arbi::Arbi;
-    ///
-    /// let a = Arbi::from(-0x1234567890123456_i64);
-    /// assert_eq!(
-    ///     a.to_ne_bytes_signed(),
-    ///     (-0x1234567890123456_i64).to_ne_bytes()
-    /// );
-    /// ```
+    /// Deprecated name for [`Arbi::to_le_bytes()`].
+    #[deprecated(
+        since = "0.10.0",
+        note = "use `to_le_bytes()`, which now has these semantics"
+    )]
+    pub fn to_le_bytes_signed(&self) -> Vec<u8> {
+        self.to_le_bytes()
+    }
+
+    /// Deprecated name for [`Arbi::to_be_bytes()`].
+    #[deprecated(
+        since = "0.10.0",
+        note = "use `to_be_bytes()`, which now has these semantics"
+    )]
+    pub fn to_be_bytes_signed(&self) -> Vec<u8> {
+        self.to_be_bytes()
+    }
+
+    /// Deprecated name for [`Arbi::to_ne_bytes()`].
+    #[deprecated(
+        since = "0.10.0",
+        note = "use `to_ne_bytes()`, which now has these semantics"
+    )]
     pub fn to_ne_bytes_signed(&self) -> Vec<u8> {
-        if cfg!(target_endian = "big") {
-            self.to_be_bytes_signed()
-        } else {
-            self.to_le_bytes_signed()
-        }
+        self.to_ne_bytes()
     }
 }
 
@@ -260,6 +288,28 @@ mod tests {
 
     fn check_unsigned(x: &Arbi) {
         let magnitude = x.clone().abs();
+        let le = x.to_le_bytes_magnitude();
+        let mut be = x.to_be_bytes_magnitude();
+
+        be.reverse();
+        assert_eq!(le, be, "{}", x);
+        be.reverse();
+
+        assert_eq!(reference_unsigned(&le), magnitude);
+        assert_eq!(Arbi::from_le_bytes_magnitude(&le), magnitude);
+        assert_eq!(Arbi::from_be_bytes_magnitude(&be), magnitude);
+
+        assert_ne!(le.last(), Some(&0));
+        assert_eq!(le.len() as u128, (x.size_bits() + 7) / 8);
+        assert_eq!(le.capacity(), le.len());
+        assert_eq!(be.capacity(), be.len());
+
+        let ne = x.to_ne_bytes_magnitude();
+        assert_eq!(ne, if cfg!(target_endian = "big") { be } else { le });
+        assert_eq!(Arbi::from_ne_bytes_magnitude(&ne), magnitude);
+    }
+
+    fn check_signed(x: &Arbi) {
         let le = x.to_le_bytes();
         let mut be = x.to_be_bytes();
 
@@ -267,31 +317,9 @@ mod tests {
         assert_eq!(le, be, "{}", x);
         be.reverse();
 
-        assert_eq!(reference_unsigned(&le), magnitude);
-        assert_eq!(Arbi::from_le_bytes(&le), magnitude);
-        assert_eq!(Arbi::from_be_bytes(&be), magnitude);
-
-        assert_ne!(le.last(), Some(&0));
-        assert_eq!(le.len() as u128, (x.size_bits() + 7) / 8);
-        assert_eq!(le.capacity(), le.len());
-        assert_eq!(be.capacity(), be.len());
-
-        let ne = x.to_ne_bytes();
-        assert_eq!(ne, if cfg!(target_endian = "big") { be } else { le });
-        assert_eq!(Arbi::from_ne_bytes(&ne), magnitude);
-    }
-
-    fn check_signed(x: &Arbi) {
-        let le = x.to_le_bytes_signed();
-        let mut be = x.to_be_bytes_signed();
-
-        be.reverse();
-        assert_eq!(le, be, "{}", x);
-        be.reverse();
-
         assert_eq!(&reference_signed(&le), x);
-        assert_eq!(&Arbi::from_le_bytes_signed(&le), x);
-        assert_eq!(&Arbi::from_be_bytes_signed(&be), x);
+        assert_eq!(&Arbi::from_le_bytes(&le), x);
+        assert_eq!(&Arbi::from_be_bytes(&be), x);
 
         if x.is_zero() {
             assert!(le.is_empty());
@@ -306,9 +334,9 @@ mod tests {
         assert_eq!(le.capacity(), le.len());
         assert_eq!(be.capacity(), be.len());
 
-        let ne = x.to_ne_bytes_signed();
+        let ne = x.to_ne_bytes();
         assert_eq!(ne, if cfg!(target_endian = "big") { be } else { le });
-        assert_eq!(&Arbi::from_ne_bytes_signed(&ne), x);
+        assert_eq!(&Arbi::from_ne_bytes(&ne), x);
     }
 
     fn check(x: &Arbi) {
@@ -345,12 +373,12 @@ mod tests {
         ];
         for (value, unsigned, signed) in cases {
             let x = Arbi::from(*value);
-            assert_eq!(x.to_le_bytes(), *unsigned, "{}", value);
-            assert_eq!(x.to_le_bytes_signed(), *signed, "{}", value);
-            let mut be = x.to_be_bytes();
+            assert_eq!(x.to_le_bytes_magnitude(), *unsigned, "{}", value);
+            assert_eq!(x.to_le_bytes(), *signed, "{}", value);
+            let mut be = x.to_be_bytes_magnitude();
             be.reverse();
             assert_eq!(be, *unsigned, "{}", value);
-            let mut be = x.to_be_bytes_signed();
+            let mut be = x.to_be_bytes();
             be.reverse();
             assert_eq!(be, *signed, "{}", value);
         }
@@ -398,16 +426,16 @@ mod tests {
             let half: Arbi = Arbi::one() << (8 * k - 1);
             let max: Arbi = &half - Arbi::one();
             let min: Arbi = -half.clone();
-            assert_eq!(max.to_le_bytes_signed().len(), k);
-            assert_eq!(min.to_le_bytes_signed().len(), k);
-            assert_eq!(max.to_be_bytes_signed().len(), k);
-            assert_eq!(min.to_be_bytes_signed().len(), k);
+            assert_eq!(max.to_le_bytes().len(), k);
+            assert_eq!(min.to_le_bytes().len(), k);
+            assert_eq!(max.to_be_bytes().len(), k);
+            assert_eq!(min.to_be_bytes().len(), k);
             let above: Arbi = half;
             let below: Arbi = min - Arbi::one();
-            assert_eq!(above.to_le_bytes_signed().len(), k + 1);
-            assert_eq!(below.to_le_bytes_signed().len(), k + 1);
-            assert_eq!(above.to_be_bytes_signed().len(), k + 1);
-            assert_eq!(below.to_be_bytes_signed().len(), k + 1);
+            assert_eq!(above.to_le_bytes().len(), k + 1);
+            assert_eq!(below.to_le_bytes().len(), k + 1);
+            assert_eq!(above.to_be_bytes().len(), k + 1);
+            assert_eq!(below.to_be_bytes().len(), k + 1);
         }
     }
 
@@ -443,19 +471,30 @@ mod tests {
         for v in signed {
             let a = Arbi::from(v);
             let fill = if v < 0 { 0xff } else { 0x00 };
-            let le = a.to_le_bytes_signed();
+            let le = a.to_le_bytes();
             assert_eq!(extend(&le, fill), v.to_le_bytes(), "{}", v);
-            let mut be = a.to_be_bytes_signed();
+            let mut be = a.to_be_bytes();
             be.reverse();
             assert_eq!(extend(&be, fill), v.to_le_bytes(), "{}", v);
         }
         for v in unsigned {
             let a = Arbi::from(v);
-            let le = a.to_le_bytes();
+            let le = a.to_le_bytes_magnitude();
             assert_eq!(extend(&le, 0), v.to_le_bytes(), "{}", v);
-            let mut be = a.to_be_bytes();
+            let mut be = a.to_be_bytes_magnitude();
             be.reverse();
             assert_eq!(extend(&be, 0), v.to_le_bytes(), "{}", v);
+        }
+    }
+
+    #[test]
+    #[allow(deprecated)]
+    fn deprecated_names() {
+        for v in [0_i64, 0x70, -0x70, 0x90, -0x90, i64::MIN, i64::MAX] {
+            let x = Arbi::from(v);
+            assert_eq!(x.to_le_bytes_signed(), x.to_le_bytes());
+            assert_eq!(x.to_be_bytes_signed(), x.to_be_bytes());
+            assert_eq!(x.to_ne_bytes_signed(), x.to_ne_bytes());
         }
     }
 }

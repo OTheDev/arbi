@@ -45,6 +45,8 @@ mod modular;
 mod modulus;
 mod negate;
 mod new;
+#[cfg(feature = "num-traits")]
+mod num_traits_impls;
 mod ops;
 mod powmod;
 mod random;
