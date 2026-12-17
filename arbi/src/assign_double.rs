@@ -53,13 +53,18 @@ impl Assign<f64> for Arbi {
             return;
         }
 
+        let neg: bool = d < 0.0;
+        if neg {
+            d = -d;
+        }
+
         /* Two fast paths */
-        if d.abs() < BASE_DBL {
-            self.vec.assign_three([d.abs() as Digit, 0, 0]);
-            self.set_negative(d < 0.0);
+        if d < BASE_DBL {
+            self.vec.assign_three([d as Digit, 0, 0]);
+            self.set_negative(neg);
             return;
         }
-        if d.abs() < BASE_DBL * BASE_DBL {
+        if d < BASE_DBL * BASE_DBL {
             // IEEE 754 binary64 layout: 1 sign bit, 11 exponent bits biased by
             // 1023, and 52 fraction bits with an implicit leading one.
             // Normal value: (2^52 + fraction) * 2^(biased − 1075)
@@ -81,13 +86,8 @@ impl Assign<f64> for Arbi {
                 (magnitude >> Digit::BITS) as Digit,
                 0,
             ]);
-            self.set_negative(d < 0.0);
+            self.set_negative(neg);
             return;
-        }
-
-        let neg: bool = d < 0.0;
-        if neg {
-            d = -d;
         }
 
         let mut n_digits: usize = 1;
