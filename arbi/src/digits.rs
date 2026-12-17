@@ -14,8 +14,10 @@ const INLINE_CAPACITY: usize = 2;
 
 // The inline length is a `u16` so that, with the sign and `zero`, the fields
 // ahead of `pad` fill exactly one 64-bit word.
+#[allow(clippy::assertions_on_constants)]
 const _: () = assert!(INLINE_CAPACITY <= u16::MAX as usize);
 
+#[allow(clippy::assertions_on_constants)]
 const _: () = assert!(INLINE_CAPACITY == 2);
 
 #[derive(Clone)]
