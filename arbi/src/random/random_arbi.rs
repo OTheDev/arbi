@@ -59,7 +59,7 @@ impl<T: Rng + ?Sized> RandomArbi for T {
         let mut arbi = self.gen_uarbi(bits);
         loop {
             if !arbi.is_zero() {
-                arbi.neg = self.gen::<bool>();
+                arbi.set_negative(self.gen::<bool>());
                 return arbi;
             } else if self.gen::<bool>() {
                 return arbi;
@@ -109,7 +109,7 @@ fn assign_random_uarbi<T: Rng + ?Sized>(
             *last_digit &= mask;
         }
     }
-    arbi.neg = false;
+    arbi.set_negative(false);
     arbi.trim();
 }
 

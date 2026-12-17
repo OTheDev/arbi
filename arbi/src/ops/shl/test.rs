@@ -10,7 +10,7 @@ fn shl_matches_arbi() {
         for shift in 1..Digit::BITS {
             let a: Vec<Digit> = (0..n).map(|_| rng.gen()).collect();
             let mut a_arbi = Arbi::zero();
-            a_arbi.vec = a.clone();
+            a_arbi.vec.set_digits(a.clone().into());
             a_arbi.trim();
             let expected = a_arbi << shift;
 
@@ -18,7 +18,7 @@ fn shl_matches_arbi() {
             let out = s_shl(&mut r, &a, shift);
             r.push(out);
             let mut r_arbi = Arbi::zero();
-            r_arbi.vec = r.clone();
+            r_arbi.vec.set_digits(r.clone().into());
             r_arbi.trim();
             assert_eq!(r_arbi, expected);
 

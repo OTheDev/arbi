@@ -405,7 +405,7 @@ mod slices {
 
     fn to_arbi(digits: &[Digit], top: bool) -> Arbi {
         let mut x = Arbi::zero();
-        x.vec = digits.to_vec();
+        x.vec.set_digits(digits.to_vec().into());
         x.vec.push(top as Digit);
         x.trim();
         x

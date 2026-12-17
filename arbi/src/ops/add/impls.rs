@@ -1,7 +1,9 @@
 use crate::comparisons::s_cmp_normalized;
+use crate::digits::{DigitBuf, Digits};
 use crate::util::ArbiLikeView;
 use crate::Arbi;
-use crate::Digit;
+use crate::{DDigit, Digit};
+use alloc::vec::Vec;
 use core::cmp::Ordering;
 
 /* Low-Level Addition Routines */
@@ -439,164 +441,398 @@ pub(crate) fn s_sub_aligned_borrow(
     borrow
 }
 
-impl Arbi {
-    /// |self| = |self| + |b|
-    pub(crate) fn iadd_mag(&mut self, b: &[Digit]) {
-        // We only allocate when necessary.
-        if self.vec.len() >= b.len() {
-            if s_iadd(&mut self.vec, b) {
-                self.vec.push(1);
+/// a <- a + b, for magnitudes a and b
+#[inline]
+fn s_iadd_mag<V: DigitBuf>(a: &mut V, b: &[Digit]) {
+    // We only allocate when necessary.
+    if a.len() >= b.len() {
+        if s_iadd(a, b) {
+            a.push(1);
+        }
+    } else {
+        let size = a.len();
+        let carry = s_iadd_aligned(a, &b[..size]);
+        a.extend_from_slice(&b[size..]);
+        if carry && s_inc(&mut a[size..]) {
+            a.push(1);
+        }
+    }
+    a.trim();
+}
+
+/// a <- a - b, for magnitudes a >= b
+#[inline]
+fn s_isub_mag<V: DigitBuf>(a: &mut V, b: &[Digit]) {
+    assert!(!s_isub(a, b));
+    a.trim();
+}
+
+/// a <- b - a, for magnitudes a <= b
+#[inline]
+fn s_isub_mag_from_other<V: DigitBuf>(a: &mut V, b: &[Digit]) {
+    assert!(b.len() >= a.len());
+    let size = a.len();
+    let borrow = s_isub_aligned_from_other(a, &b[..size]);
+    a.extend_from_slice(&b[size..]);
+    if borrow {
+        assert!(!s_dec(&mut a[size..]));
+    }
+    a.trim();
+}
+
+/// a <- |(-1)^{a_neg} a + (-1)^{b_neg} b|, for magnitudes a and b without most
+/// significant zero digits. Returns whether the sum is negative.
+#[inline(always)]
+fn s_iadd_signed<V: DigitBuf>(
+    a: &mut V,
+    a_neg: bool,
+    b: &[Digit],
+    b_neg: bool,
+) -> bool {
+    if a_neg == b_neg {
+        // Case 1) x, y < 0 ==> x + y = (-|x|) + (-|y|) = -(|x| + |y|)
+        // Case 2) x, y >= 0 ==> x + y = |x| + |y|
+        // Same signs: add magnitudes, keep the sign
+        s_iadd_mag(a, b);
+        a_neg && !a.is_empty()
+    } else {
+        match s_cmp_normalized(a, b) {
+            Ordering::Greater => {
+                // |x| > |y|
+                // x < 0, y >= 0 ==> x + y = -|x| + |y| = -(|x| - |y|) < 0
+                // x >= 0, y < 0 ==> x + y = |x| - |y| > 0
+                // Keep the sign of x
+                s_isub_mag(a, b);
+                a_neg
             }
-        } else {
-            let size = self.vec.len();
-            let carry = s_iadd_aligned(&mut self.vec, &b[..size]);
-            self.vec.extend_from_slice(&b[size..]);
-            if carry && s_inc(&mut self.vec[size..]) {
-                self.vec.push(1);
+            Ordering::Less => {
+                // |x| < |y|
+                // x < 0, y >= 0 ==> x + y = |y| - |x| > 0
+                // x >= 0, y < 0 ==> x + y = -(|y| - |x|) < 0
+                // Use the sign of y
+                s_isub_mag_from_other(a, b);
+                b_neg
+            }
+            Ordering::Equal => {
+                // |x| = |y|
+                a.clear();
+                false
             }
         }
-        self.trim();
     }
+}
 
-    /// |self| = |self| - |b|, assuming |b| <= |self|
-    pub(crate) fn isub_mag(&mut self, b: &[Digit]) {
-        assert!(!s_isub(&mut self.vec, b));
-        self.trim();
-    }
-
-    /// |self| = |b| - |self|, assuming |b| >= |self|
-    pub(crate) fn isub_mag_from_other(&mut self, b: &[Digit]) {
-        assert!(b.len() >= self.vec.len());
-        let size = self.vec.len();
-        let borrow = s_isub_aligned_from_other(&mut self.vec, &b[..size]);
-        self.vec.extend_from_slice(&b[size..]);
-        if borrow {
-            assert!(!s_dec(&mut self.vec[size..]));
+/// a <- |(-1)^{a_neg} a + (-1)^{b_neg} b|, for a magnitude a without most
+/// significant zero digits, and a digit b. Returns whether the sum is negative.
+fn s_iadd_signed_digit_vec(
+    a: &mut Vec<Digit>,
+    a_neg: bool,
+    b: Digit,
+    b_neg: bool,
+) -> bool {
+    if a_neg == b_neg {
+        // Same signs
+        if a.is_empty() {
+            if b != 0 {
+                a.push(b);
+            }
+        } else if s_iadd_digit(a, b) {
+            a.push(1);
         }
-        self.trim();
+        return a_neg && !a.is_empty();
+    }
+    // Opposite signs
+    match *a.as_slice() {
+        [] => {
+            if b != 0 {
+                a.push(b);
+            }
+            b_neg && b != 0
+        }
+        [a_0] if a_0 <= b => {
+            a.clear();
+            if a_0 != b {
+                a.push(b - a_0);
+            }
+            b_neg && a_0 != b
+        }
+        _ => {
+            // |a| > b, no borrow out
+            let borrow = s_isub_digit(a, b);
+            debug_assert!(!borrow);
+            DigitBuf::trim(a);
+            a_neg
+        }
+    }
+}
+
+/// `s_iadd_mag()` for digits in a vector.
+fn s_iadd_mag_vec(a: &mut Vec<Digit>, b: &[Digit]) {
+    s_iadd_mag(a, b)
+}
+
+/// `s_isub_mag()` for digits in a vector.
+#[inline(never)]
+fn s_isub_mag_vec(a: &mut Vec<Digit>, b: &[Digit]) {
+    s_isub_mag(a, b)
+}
+
+/// Return `true` if a > b can be told from their sizes or their most
+/// significant digits, for magnitudes a and b without most significant zero
+/// digits (i.e. normalized / trimmed).
+#[inline(always)]
+fn s_exceeds_at_a_glance(a: &[Digit], b: &[Digit]) -> bool {
+    if a.len() != b.len() {
+        return a.len() > b.len();
+    }
+    a.last() > b.last()
+}
+
+/// `s_iadd_signed()` for digits in a vector.
+fn s_iadd_signed_vec(
+    a: &mut Vec<Digit>,
+    a_neg: bool,
+    b: &[Digit],
+    b_neg: bool,
+) -> bool {
+    s_iadd_signed(a, a_neg, b, b_neg)
+}
+
+/// `s_iadd_signed()` for inline digits.
+fn s_iadd_signed_inline(
+    a: &mut Digits,
+    a_neg: bool,
+    b: &[Digit],
+    b_neg: bool,
+) -> bool {
+    s_iadd_signed(a, a_neg, b, b_neg)
+}
+
+#[inline(always)]
+pub(crate) fn s_as_ddigit(digits: &[Digit]) -> Option<DDigit> {
+    match *digits {
+        [] => Some(0),
+        [low] => Some(low as DDigit),
+        [low, high] => Some(low as DDigit | ((high as DDigit) << Digit::BITS)),
+        _ => None,
+    }
+}
+
+/// Return the three digits (least significant first) of the magnitude of
+/// (-1)^{a_neg} a + (-1)^{b_neg} b, and whether that integer is negative, for
+/// the double digits a and b.
+#[inline(always)]
+fn s_add_signed_ddigits(
+    a: DDigit,
+    a_neg: bool,
+    b: DDigit,
+    b_neg: bool,
+) -> ([Digit; 3], bool) {
+    let digits = |low: DDigit, high: Digit| {
+        [low as Digit, (low >> Digit::BITS) as Digit, high]
+    };
+    if a_neg == b_neg {
+        let (sum, carry) = a.overflowing_add(b);
+        (digits(sum, carry as Digit), a_neg)
+    } else if a >= b {
+        (digits(a - b, 0), a_neg && a != b)
+    } else {
+        (digits(b - a, 0), b_neg)
     }
 }
 
 /* Higher-Level Signed Addition/Subtraction */
 
 impl Arbi {
-    /// self += other
-    pub(crate) fn iadd(&mut self, other: &Arbi) {
-        if self.neg == other.neg {
-            // Case 1) a, b < 0 ==> a + b = (-|a|) + (-|b|) = -(|a| + |b|)
-            // Case 2) a, b >= 0 ==> a + b = |a| + |b|
-            // Same signs: add magnitudes
-            self.iadd_mag(&other.vec);
-        } else {
-            match s_cmp_normalized(&self.vec, &other.vec) {
-                Ordering::Greater => {
-                    // |a| > |b|
-                    // a < 0, b >= 0 ==> a + b = -|a| + |b| = -(|a| - |b|) < 0, keep sign of a
-                    // a >= 0, b < 0 ==> a + b = |a| - |b| > 0, keep sign of a
-                    self.isub_mag(&other.vec);
-                }
-                Ordering::Less => {
-                    // |a| < |b|
-                    // a < 0, b >= 0 ==> a + b = |b| - |a| > 0, use b's sign
-                    // a >= 0, b < 0 ==> a + b = -(|b| - |a|) < 0, use b's sign
-                    self.isub_mag_from_other(&other.vec);
-                    self.neg = other.neg;
-                }
-                Ordering::Equal => {
-                    // |a| = |b|
-                    self.make_zero();
-                }
+    /// a + (-1)^{b_neg} b, for the double digit b, if a is stored inline. No
+    /// memory allocation occurs unless the result has three digits.
+    #[inline(always)]
+    fn add_inline_ddigit(a: &Arbi, b: DDigit, b_neg: bool) -> Option<Arbi> {
+        let (digits, neg) =
+            s_add_signed_ddigits(a.vec.as_inline()?, a.is_negative(), b, b_neg);
+        Some(Arbi::from_parts(Digits::from_three(digits), neg))
+    }
+
+    /// a + (-1)^{negate_b} b, if both are stored inline. No memory allocation
+    /// occurs unless the result has three digits.
+    #[inline(always)]
+    pub(crate) fn add_inline(
+        a: &Arbi,
+        b: &Arbi,
+        negate_b: bool,
+    ) -> Option<Arbi> {
+        Self::add_inline_ddigit(
+            a,
+            b.vec.as_inline()?,
+            b.is_negative() ^ negate_b,
+        )
+    }
+
+    /// self + other
+    #[inline(always)]
+    pub(crate) fn add_arbi_like_view(mut self, other: ArbiLikeView) -> Arbi {
+        if let Some(sum) = s_as_ddigit(other.vec).and_then(|b| {
+            Self::add_inline_ddigit(&self, b, other.is_negative())
+        }) {
+            return sum;
+        }
+        self.iadd_with_arbi_like_view(other);
+        self
+    }
+
+    /// self - other
+    #[inline(always)]
+    pub(crate) fn sub_arbi_like_view(mut self, other: ArbiLikeView) -> Arbi {
+        if let Some(difference) = s_as_ddigit(other.vec).and_then(|b| {
+            Self::add_inline_ddigit(&self, b, !other.is_negative())
+        }) {
+            return difference;
+        }
+        self.isub_with_arbi_like_view(other);
+        self
+    }
+
+    /// self += (-1)^{b_neg} b, for a magnitude b (normalized). `b_ddigit()` is
+    /// b as a double digit, if it has at most two digits. `DIGIT` is whether b
+    /// is likely a single digit.
+    #[inline(always)]
+    fn iadd_signed<const CALL: bool, const DIGIT: bool>(
+        &mut self,
+        b: &[Digit],
+        b_ddigit: impl FnOnce() -> Option<DDigit>,
+        b_neg: bool,
+    ) {
+        let a_neg = self.is_negative();
+        if let Some(vec) = self.vec.as_mut_vec() {
+            if !CALL {
+                let neg = s_iadd_signed(vec, a_neg, b, b_neg);
+                self.set_negative(neg);
+            } else if let (true, [digit]) = (DIGIT, b) {
+                let digit = *digit;
+                let neg = s_iadd_signed_digit_vec(vec, a_neg, digit, b_neg);
+                self.set_negative(neg);
+            } else if a_neg == b_neg {
+                s_iadd_mag_vec(vec, b);
+            } else {
+                let neg = s_iadd_signed_vec(vec, a_neg, b, b_neg);
+                self.set_negative(neg);
             }
+        } else if let Some((digits, neg)) = self
+            .vec
+            .as_inline()
+            .zip(b_ddigit())
+            .map(|(a, b)| s_add_signed_ddigits(a, a_neg, b, b_neg))
+        {
+            // Both double digits
+            self.vec.assign_three(digits);
+            self.set_negative(neg);
+        } else {
+            let neg = s_iadd_signed_inline(&mut self.vec, a_neg, b, b_neg);
+            self.set_negative(neg);
         }
     }
 
-    /// self -= other
-    pub(crate) fn isub(&mut self, other: &Arbi) {
-        if self.neg != other.neg {
-            // a < 0, b >= 0 ==> a - b = -|a| - |b| = -(|a| + |b|), keep sign of a
-            // a >= 0, b < 0 ==> a - b = |a| - (-|b|) = |a| + |b|, keep sign of a
-            self.iadd_mag(&other.vec);
-        } else {
-            match s_cmp_normalized(&self.vec, &other.vec) {
-                Ordering::Greater => {
-                    // |a| > |b|
-                    // a, b < 0 ==> a - b = -|a| - (-|b|) = |b| - |a| < 0, keep sign
-                    // a, b >= 0 ==> a - b = |a| - |b| >= 0, keep sign
-                    self.isub_mag(&other.vec);
-                }
-                Ordering::Less => {
-                    // |a| < |b|
-                    // a, b < 0 ==> a - b = |b| - |a| > 0, flip sign
-                    // a, b >= 0 ==> a - b = -(|b| - |a|) < 0, flip sign
-                    self.isub_mag_from_other(&other.vec);
-                    self.neg = !self.neg;
-                }
-                Ordering::Equal => {
-                    // |a| = |b|
-                    // a, b < 0 ==> a - b = -|a| - (-|b|) = |b| - |a| = 0
-                    // a, b >= 0 ==> a - b = |a| - |b| = 0
-                    self.make_zero();
-                }
+    /// self += (-1)^{negate} other
+    #[inline(always)]
+    pub(crate) fn iadd(&mut self, other: &Arbi, negate: bool) {
+        let b_neg = other.is_negative() ^ negate;
+        if let (Some(a), Some(b)) =
+            (self.vec.as_inline(), other.vec.as_inline())
+        {
+            let (digits, neg) =
+                s_add_signed_ddigits(a, self.is_negative(), b, b_neg);
+            if self.vec.try_assign_three(digits) {
+                self.set_negative(neg);
+                return;
             }
         }
+        self.iadd_general(other, b_neg)
     }
 
+    /// self += (-1)^{b_neg} |other|
+    fn iadd_general(&mut self, other: &Arbi, b_neg: bool) {
+        let a_neg = self.is_negative();
+        if let Some(vec) = self.vec.as_mut_vec() {
+            if a_neg == b_neg {
+                return s_iadd_mag_vec(vec, &other.vec);
+            }
+            if s_exceeds_at_a_glance(vec, &other.vec) {
+                return s_isub_mag_vec(vec, &other.vec);
+            }
+        }
+        self.iadd_signed_general(other, b_neg)
+    }
+
+    #[inline(never)]
+    fn iadd_signed_general(&mut self, other: &Arbi, b_neg: bool) {
+        let a_neg = self.is_negative();
+        let neg = match self.vec.as_mut_vec() {
+            Some(vec) => s_iadd_signed(vec, a_neg, &other.vec, b_neg),
+            None => {
+                s_iadd_signed_inline(&mut self.vec, a_neg, &other.vec, b_neg)
+            }
+        };
+        self.set_negative(neg);
+    }
+
+    #[inline(always)]
     pub(crate) fn iadd_with_arbi_like_view(&mut self, other: ArbiLikeView) {
-        if self.neg == other.neg {
-            // Case 1) a, b < 0 ==> a + b = (-|a|) + (-|b|) = -(|a| + |b|)
-            // Case 2) a, b >= 0 ==> a + b = |a| + |b|
-            // Same signs: add magnitudes
-            self.iadd_mag(other.vec);
-        } else {
-            match s_cmp_normalized(&self.vec, other.vec) {
-                Ordering::Greater => {
-                    // |a| > |b|
-                    // a < 0, b >= 0 ==> a + b = -|a| + |b| = -(|a| - |b|) < 0, keep sign of a
-                    // a >= 0, b < 0 ==> a + b = |a| - |b| > 0, keep sign of a
-                    self.isub_mag(other.vec);
-                }
-                Ordering::Less => {
-                    // |a| < |b|
-                    // a < 0, b >= 0 ==> a + b = |b| - |a| > 0, use b's sign
-                    // a >= 0, b < 0 ==> a + b = -(|b| - |a|) < 0, use b's sign
-                    self.isub_mag_from_other(other.vec);
-                    self.neg = other.neg;
-                }
-                Ordering::Equal => {
-                    // |a| = |b|
-                    self.make_zero();
-                }
-            }
+        self.iadd_signed::<true, true>(
+            other.vec,
+            || s_as_ddigit(other.vec),
+            other.is_negative(),
+        );
+    }
+
+    #[inline(always)]
+    pub(crate) fn isub_with_arbi_like_view(&mut self, other: ArbiLikeView) {
+        // x - y = x + (-y)
+        self.iadd_signed::<true, true>(
+            other.vec,
+            || s_as_ddigit(other.vec),
+            !other.is_negative(),
+        );
+    }
+
+    /// a + (-1)^{negate_b} b, as a new integer with capacity for the result.
+    #[inline(always)]
+    pub(crate) fn add_ref(a: &Arbi, b: &Arbi, negate_b: bool) -> Arbi {
+        match Self::add_inline(a, b, negate_b) {
+            Some(result) => result,
+            None => Self::add_ref_general(a, b, negate_b),
         }
     }
 
-    pub(crate) fn isub_with_arbi_like_view(&mut self, other: ArbiLikeView) {
-        if self.neg != other.neg {
-            // a < 0, b >= 0 ==> a - b = -|a| - |b| = -(|a| + |b|), keep sign of a
-            // a >= 0, b < 0 ==> a - b = |a| - (-|b|) = |a| + |b|, keep sign of a
-            self.iadd_mag(other.vec);
-        } else {
-            match s_cmp_normalized(&self.vec, other.vec) {
-                Ordering::Greater => {
-                    // |a| > |b|
-                    // a, b < 0 ==> a - b = -|a| - (-|b|) = |b| - |a| < 0, keep sign
-                    // a, b >= 0 ==> a - b = |a| - |b| >= 0, keep sign
-                    self.isub_mag(other.vec);
-                }
-                Ordering::Less => {
-                    // |a| < |b|
-                    // a, b < 0 ==> a - b = |b| - |a| > 0, flip sign
-                    // a, b >= 0 ==> a - b = -(|b| - |a|) < 0, flip sign
-                    self.isub_mag_from_other(other.vec);
-                    self.neg = !self.neg;
-                }
-                Ordering::Equal => {
-                    // |a| = |b|
-                    // a, b < 0 ==> a - b = -|a| - (-|b|) = |b| - |a| = 0
-                    // a, b >= 0 ==> a - b = |a| - |b| = 0
-                    self.make_zero();
-                }
+    fn add_ref_general(a: &Arbi, b: &Arbi, negate_b: bool) -> Arbi {
+        let (a_neg, b_neg) = (a.is_negative(), b.is_negative() ^ negate_b);
+        let (a, b): (&[Digit], &[Digit]) = (&a.vec, &b.vec);
+        if a_neg == b_neg {
+            // Same signs
+            let (x, y) = if a.len() >= b.len() { (a, b) } else { (b, a) };
+            let size = x.len();
+            let mut vec = alloc::vec![0; size + 1];
+            if s_add(&mut vec[..size], x, y) {
+                vec[size] = 1;
+            } else {
+                vec.truncate(size);
             }
+            let neg = a_neg && !vec.is_empty();
+            return Arbi {
+                vec: Digits::on_heap(vec, neg),
+            };
+        }
+        // Opposite signs
+        let (x, x_neg, y) = match s_cmp_normalized(a, b) {
+            Ordering::Greater => (a, a_neg, b),
+            Ordering::Less => (b, b_neg, a),
+            Ordering::Equal => return Arbi::zero(),
+        };
+        let mut vec = alloc::vec![0; x.len()];
+        let borrow = s_sub(&mut vec, x, y);
+        debug_assert!(!borrow);
+        DigitBuf::trim(&mut vec);
+        Arbi {
+            vec: Digits::on_heap(vec, x_neg),
         }
     }
 }

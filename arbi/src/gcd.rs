@@ -1,3 +1,4 @@
+use crate::digits::Digits;
 use crate::ops::add::impls::usubb;
 use crate::{Arbi, DDigit, Digit};
 use alloc::vec::Vec;
@@ -561,8 +562,8 @@ fn linear_sums_impl(
 /// in `invert_double_digit()`... both results negated iff `negated`, then
 /// exchanged iff `exchanged`. `u`, `w`, `u_is_neg` as there.
 fn apply_to_cofactors(
-    u: &mut Vec<Digit>,
-    w: &mut Vec<Digit>,
+    u: &mut Digits,
+    w: &mut Digits,
     u_is_neg: &mut bool,
     (x, y): (&mut Vec<Digit>, &mut Vec<Digit>),
     c: &Cofactors,
@@ -571,11 +572,11 @@ fn apply_to_cofactors(
 ) {
     // u, w opposite signs
     linear_sums(x, y, u, w, c);
-    core::mem::swap(u, x);
-    core::mem::swap(w, y);
+    u.swap_with_vec(x);
+    w.swap_with_vec(y);
     *u_is_neg ^= c.negated != negated;
     if exchanged {
-        core::mem::swap(u, w);
+        u.swap_digits(w);
         *u_is_neg = !*u_is_neg;
     }
 }
@@ -664,7 +665,7 @@ impl Arbi {
                     &w.vec,
                     &row,
                 );
-                core::mem::swap(&mut u.vec, &mut x_cofactor);
+                u.vec.swap_with_vec(&mut x_cofactor);
                 u_is_neg ^= odd;
                 b.vec[0] = g;
                 break;
@@ -699,8 +700,8 @@ impl Arbi {
                 if x_negated == y_negated
                     && s_cmp_normalized(&x, &b.vec) == Ordering::Less
                 {
-                    core::mem::swap(&mut b.vec, &mut x);
-                    core::mem::swap(&mut c.vec, &mut y);
+                    b.vec.swap_with_vec(&mut x);
+                    c.vec.swap_with_vec(&mut y);
                     apply_to_cofactors(
                         &mut u.vec,
                         &mut w.vec,
@@ -780,21 +781,24 @@ impl Arbi {
 
             // "(t, u, v, w) <- HalfBezout(a_{n-1} β + a_{n-2}, b_{n-1} β
             // + b_{n-2})"
-            let shift = a.vec[n - 1].leading_zeros();
-            let a_hat = leading_double_digit(&a.vec, n, shift);
-            let b_hat = leading_double_digit(&b.vec, n, shift);
+            let (a_digits, b_digits): (&[Digit], &[Digit]) = (&a.vec, &b.vec);
+            let shift = a_digits[n - 1].leading_zeros();
+            let a_hat = leading_double_digit(a_digits, n, shift);
+            let b_hat = leading_double_digit(b_digits, n, shift);
 
             let mut replaced = false;
             if let Some(cofactors) = half_bezout(a_hat, b_hat) {
                 // "return DoubleDigitGcd(|ta + ub|, |va + wb|)"
-                linear_combinations(&mut x, &mut y, &a.vec, &b.vec, &cofactors);
+                linear_combinations(
+                    &mut x, &mut y, a_digits, b_digits, &cofactors,
+                );
                 if s_cmp_normalized(&x, &y) == Ordering::Less {
                     core::mem::swap(&mut x, &mut y);
                 }
                 // x >= y
-                if s_cmp_normalized(&x, &a.vec) == Ordering::Less {
-                    core::mem::swap(&mut a.vec, &mut x);
-                    core::mem::swap(&mut b.vec, &mut y);
+                if s_cmp_normalized(&x, a_digits) == Ordering::Less {
+                    a.vec.swap_with_vec(&mut x);
+                    b.vec.swap_with_vec(&mut y);
                     replaced = true;
                 }
             }
@@ -1178,7 +1182,7 @@ mod tests {
     fn linear_combinations_any_cofactors() {
         let (mut rng, _) = get_seedable_rng();
         let die = get_uniform_die(Digit::MIN, Digit::MAX);
-        let (mut x, mut y) = (Vec::new(), Vec::new());
+        let (mut x, mut y) = (Vec::<Digit>::new(), Vec::<Digit>::new());
         for i in 0..4000_usize {
             let a_digits = 1 + i % 9;
             let b_digits = i % (a_digits + 1);
@@ -1214,8 +1218,8 @@ mod tests {
                 x.resize(i % 13, Digit::MAX);
                 y.resize(i % 7, Digit::MAX);
                 linear_combinations(&mut x, &mut y, &a.vec, &b.vec, &c);
-                assert_eq!(x, expected_x.vec, "{} {} {} {}", t, a, u, b);
-                assert_eq!(y, expected_y.vec, "{} {} {} {}", v, a, w, b);
+                assert_eq!(*x, *expected_x.vec, "{} {} {} {}", t, a, u, b);
+                assert_eq!(*y, *expected_y.vec, "{} {} {} {}", v, a, w, b);
             }
         }
     }
@@ -1226,8 +1230,9 @@ mod tests {
     fn cofactors_follow_any_matrix() {
         let (mut rng, _) = get_seedable_rng();
         let die = get_uniform_die(Digit::MIN, Digit::MAX);
-        let (mut x, mut y) = (Vec::new(), Vec::new());
-        let (mut x_cofactor, mut y_cofactor) = (Vec::new(), Vec::new());
+        let (mut x, mut y) = (Vec::<Digit>::new(), Vec::<Digit>::new());
+        let (mut x_cofactor, mut y_cofactor) =
+            (Vec::<Digit>::new(), Vec::<Digit>::new());
         // Steps with results as `negated` says, steps with both the opposite
         let mut steps = [0_usize; 2];
         for i in 0..4000_usize {
@@ -1263,8 +1268,8 @@ mod tests {
                     row_1.negate_mut();
                     row_2.negate_mut();
                 }
-                assert_eq!(x, row_1.vec);
-                assert_eq!(y, row_2.vec);
+                assert_eq!(*x, *row_1.vec);
+                assert_eq!(*y, *row_2.vec);
                 if row_1.is_zero() || row_2.is_zero() {
                     continue;
                 }
@@ -1276,8 +1281,8 @@ mod tests {
                 steps[x_negated as usize] += 1;
 
                 let exchanged = rng.gen_range(0..2) == 1;
-                core::mem::swap(&mut b.vec, &mut x);
-                core::mem::swap(&mut c.vec, &mut y);
+                b.vec.swap_with_vec(&mut x);
+                c.vec.swap_with_vec(&mut y);
                 if exchanged {
                     core::mem::swap(&mut b, &mut c);
                 }

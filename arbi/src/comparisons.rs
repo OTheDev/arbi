@@ -1,17 +1,62 @@
 use crate::Arbi;
-use crate::Digit;
+use crate::{DDigit, Digit};
 use core::cmp::Ordering;
 
 impl Ord for Arbi {
+    #[inline]
     fn cmp(&self, other: &Self) -> Ordering {
-        Self::cmp_(self, other)
+        match small_nonnegative(self, other) {
+            Some((a, b)) => a.cmp(&b),
+            None => {
+                not_inline();
+                Self::cmp_(self, other)
+            }
+        }
     }
 }
 
 impl PartialOrd for Arbi {
+    #[inline]
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         Some(self.cmp(other))
     }
+
+    #[inline]
+    fn lt(&self, other: &Self) -> bool {
+        match small_nonnegative(self, other) {
+            Some((a, b)) => a < b,
+            None => {
+                not_inline();
+                Self::lt_(self, other)
+            }
+        }
+    }
+
+    #[inline]
+    fn le(&self, other: &Self) -> bool {
+        !other.lt(self)
+    }
+
+    #[inline]
+    fn gt(&self, other: &Self) -> bool {
+        other.lt(self)
+    }
+
+    #[inline]
+    fn ge(&self, other: &Self) -> bool {
+        !self.lt(other)
+    }
+}
+
+#[inline(always)]
+fn small_nonnegative(x: &Arbi, y: &Arbi) -> Option<(DDigit, DDigit)> {
+    if (x.vec.heap_or_neg() | y.vec.heap_or_neg()) == 0 {
+        if let (Some(a), Some(b)) = (x.vec.as_inline(), y.vec.as_inline()) {
+            return Some((a, b));
+        }
+    }
+    not_inline();
+    None
 }
 
 pub(crate) const EQ_DIGITWISE_CUTOFF: usize = 2;
@@ -31,18 +76,40 @@ fn s_eq_digitwise(a: &[Digit], b: &[Digit]) -> bool {
 }
 
 impl PartialEq for Arbi {
+    #[inline]
     fn eq(&self, other: &Self) -> bool {
         // Function same as `Self::cmp_(self, other) == Ordering::Equal`
-        if self.neg != other.neg || self.vec.len() != other.vec.len() {
+        if let (Some(a), Some(b)) =
+            (self.vec.as_inline(), other.vec.as_inline())
+        {
+            return self.is_negative() == other.is_negative() && a == b;
+        }
+        not_inline();
+        let (a, b): (&[Digit], &[Digit]) =
+            match (self.vec.as_vec(), other.vec.as_vec()) {
+                (Some(a), Some(b)) => (a, b),
+                _ => (&self.vec, &other.vec),
+            };
+        self.is_negative() == other.is_negative() && s_eq(a, b)
+    }
+}
+
+/// a == b, for the digits of integers
+fn s_eq(a: &[Digit], b: &[Digit]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    if let (Some(a_0), Some(b_0)) = (a.first(), b.first()) {
+        if a_0 != b_0 {
             return false;
         }
-        if self.vec.len() <= EQ_DIGITWISE_CUTOFF {
-            // Slice comparisons involve a function call, so this can be faster
-            // when there are a small number of digits
-            s_eq_digitwise(&self.vec, &other.vec)
-        } else {
-            self.vec == other.vec
-        }
+    }
+    if a.len() <= EQ_DIGITWISE_CUTOFF {
+        // Slice comparisons involve a function call, so this can be faster
+        // when there are a small number of digits
+        s_eq_digitwise(a, b)
+    } else {
+        a == b
     }
 }
 
@@ -125,6 +192,67 @@ fn s_cmp_magnitudes(a: &[Digit], b: &[Digit]) -> Ordering {
 }
 
 impl Arbi {
+    /// x < y, for when the digits of at least one of them are not stored
+    /// inline, or one of them is negative.
+    #[inline(always)]
+    fn lt_(x: &Self, y: &Self) -> bool {
+        let (x, y) = if x.is_negative() | y.is_negative() {
+            unlikely();
+            if x.is_negative() != y.is_negative() {
+                return x.is_negative();
+            }
+            // Both negative, x < y <==> |y| < |x|
+            (y, x)
+        } else {
+            (x, y)
+        };
+        let (a, b): (&[Digit], &[Digit]) =
+            match (x.vec.as_vec(), y.vec.as_vec()) {
+                (Some(a), Some(b)) => (a, b),
+                _ => {
+                    unlikely();
+                    (&x.vec, &y.vec)
+                }
+            };
+        if a.len() != b.len() {
+            return a.len() < b.len();
+        }
+        match (a.last(), b.last()) {
+            (Some(a_top), Some(b_top)) if a_top != b_top => a_top < b_top,
+            _ => {
+                unlikely();
+                s_lt_magnitudes_outlined(a, b)
+            }
+        }
+    }
+}
+
+/// Marks the branch that calls it as rarely taken. The two operands are not
+/// both small and nonnegative.
+#[cold]
+#[inline(always)]
+fn not_inline() {}
+
+/// Marks the branch that calls it as rarely taken. See [`not_inline()`].
+#[cold]
+#[inline(always)]
+fn unlikely() {}
+
+/// a < b
+#[inline(always)]
+fn s_lt_magnitudes(a: &[Digit], b: &[Digit]) -> bool {
+    if a.len() != b.len() {
+        return a.len() < b.len();
+    }
+    for (a_i, b_i) in a.iter().rev().zip(b.iter().rev()) {
+        if a_i != b_i {
+            return a_i < b_i;
+        }
+    }
+    false
+}
+
+impl Arbi {
     /// Compare |x| with |y|.
     #[inline]
     pub(crate) fn cmp_abs(x: &Self, y: &Self) -> Ordering {
@@ -132,24 +260,58 @@ impl Arbi {
     }
 
     /// Return `Ordering::Less`, `Ordering::Equal`, or `Ordering::Greater`
-    /// depending if x < y, x == y, or x > y.
-    #[inline]
+    /// depending if x < y, x == y, or x > y, for when the digits of at least
+    /// one of them are not stored inline.
+    ///
+    /// The signs are compared in the caller.
+    #[inline(always)]
     fn cmp_(x: &Self, y: &Self) -> Ordering {
-        if x.neg != y.neg {
-            return if x.neg {
-                Ordering::Less
-            } else {
-                Ordering::Greater
-            };
-        }
-        // Same sign
-        let ordering = s_cmp_magnitudes(&x.vec, &y.vec);
-        if x.neg {
-            ordering.reverse()
+        // Compares |x| with |y|
+        let (x, y) = if x.is_negative() | y.is_negative() {
+            unlikely();
+            if x.is_negative() != y.is_negative() {
+                return if x.is_negative() {
+                    Ordering::Less
+                } else {
+                    Ordering::Greater
+                };
+            }
+            // Both negative, so x compare with y same as |y| compare with |x|
+            (y, x)
         } else {
-            ordering
+            (x, y)
+        };
+        let (a, b): (&[Digit], &[Digit]) =
+            match (x.vec.as_vec(), y.vec.as_vec()) {
+                (Some(a), Some(b)) => (a, b),
+                _ => {
+                    unlikely();
+                    (&x.vec, &y.vec)
+                }
+            };
+        if a.len() != b.len() {
+            return a.len().cmp(&b.len());
+        }
+        match (a.last(), b.last()) {
+            (Some(a_top), Some(b_top)) if a_top != b_top => a_top.cmp(b_top),
+            _ => {
+                unlikely();
+                s_cmp_magnitudes_outlined(a, b)
+            }
         }
     }
+}
+
+/// `s_cmp_magnitudes()`, as a function to call.
+#[inline(never)]
+fn s_cmp_magnitudes_outlined(a: &[Digit], b: &[Digit]) -> Ordering {
+    s_cmp_magnitudes(a, b)
+}
+
+/// `s_lt_magnitudes()`, as a function to call.
+#[inline(never)]
+fn s_lt_magnitudes_outlined(a: &[Digit], b: &[Digit]) -> bool {
+    s_lt_magnitudes(a, b)
 }
 
 #[cfg(test)]

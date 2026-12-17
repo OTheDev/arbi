@@ -1,5 +1,5 @@
+use crate::digits::Digits;
 use crate::Arbi;
-use alloc::vec::Vec;
 
 impl Arbi {
     /// Return an `Arbi` integer with value `0`.
@@ -20,10 +20,7 @@ impl Arbi {
     /// \\( O(1) \\)
     #[inline(always)]
     pub const fn new() -> Self {
-        Arbi {
-            vec: Vec::new(),
-            neg: false,
-        }
+        Arbi { vec: Digits::new() }
     }
 }
 
@@ -36,6 +33,6 @@ mod tests {
         let zero = Arbi::new();
         assert_eq!(zero, 0);
         assert!(zero.vec.is_empty());
-        assert!(!zero.neg);
+        assert!(!zero.is_negative());
     }
 }

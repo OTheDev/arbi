@@ -11,11 +11,10 @@ macro_rules! impl_mul_with_int {
 /* (1) a ⊕= i */
 
 impl MulAssign<$int> for Arbi {
+    #[inline]
     fn mul_assign(&mut self, rhs: $int) {
-        let mut ret = Arbi::zero();
         let rhs = rhs.into_arbi_like_array();
-        Self::mul_with_arbi_like_view(&mut ret, (&*self).into(), (&rhs).into());
-        *self = core::mem::take(&mut ret);
+        self.mul_assign_arbi_like_view((&rhs).into());
     }
 }
 
@@ -23,6 +22,7 @@ impl MulAssign<$int> for Arbi {
 
 impl Mul<$int> for Arbi {
     type Output = Self;
+    #[inline]
     fn mul(mut self, rhs: $int) -> Self {
         self *= rhs;
         self
@@ -33,6 +33,7 @@ impl Mul<$int> for Arbi {
 
 impl Mul<Arbi> for $int {
     type Output = Arbi;
+    #[inline]
     fn mul(self, rhs: Arbi) -> Arbi {
         rhs * self
     }
@@ -43,6 +44,7 @@ impl Mul<Arbi> for $int {
 
 impl Mul<$int> for &Arbi {
     type Output = Arbi;
+    #[inline]
     fn mul(self, rhs: $int) -> Arbi {
         self.clone() * rhs
     }
@@ -52,6 +54,7 @@ impl Mul<$int> for &Arbi {
 
 impl Mul<&Arbi> for $int {
     type Output = Arbi;
+    #[inline]
     fn mul(self, rhs: &Arbi) -> Arbi {
         rhs * self
     }
@@ -72,6 +75,7 @@ macro_rules! impl_mul_with_int_ref {
 /* (1) a ⊕= &i */
 
 impl MulAssign<&$int> for Arbi {
+    #[inline]
     fn mul_assign(&mut self, rhs: &$int) {
         (*self) *= (*rhs);
     }
@@ -81,6 +85,7 @@ impl MulAssign<&$int> for Arbi {
 
 impl Mul<&$int> for Arbi {
     type Output = Self;
+    #[inline]
     fn mul(self, rhs: &$int) -> Self {
         self * (*rhs)
     }
@@ -90,6 +95,7 @@ impl Mul<&$int> for Arbi {
 
 impl Mul<Arbi> for &$int {
     type Output = Arbi;
+    #[inline]
     fn mul(self, rhs: Arbi) -> Arbi {
         (*self) * rhs
     }
@@ -99,6 +105,7 @@ impl Mul<Arbi> for &$int {
 
 impl Mul<&$int> for &Arbi {
     type Output = Arbi;
+    #[inline]
     fn mul(self, rhs: &$int) -> Arbi {
         self * (*rhs)
     }
@@ -108,6 +115,7 @@ impl Mul<&$int> for &Arbi {
 
 impl Mul<&Arbi> for &$int {
     type Output = Arbi;
+    #[inline]
     fn mul(self, rhs: &Arbi) -> Arbi {
         (*self) * rhs
     }

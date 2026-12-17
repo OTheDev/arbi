@@ -127,7 +127,7 @@ impl From<U256> for Arbi {
             return x;
         } else {
             uvalue = value;
-            x.neg = false;
+            x.set_negative(false);
         }
 
         let mut size = 1;
@@ -176,14 +176,14 @@ impl From<I256> for Arbi {
             uvalue = U256::from_le_bytes(bytes);
             uvalue = U256::ZERO.wrapping_sub(uvalue);
 
-            x.neg = true;
+            x.set_negative(true);
         } else {
             // uvalue = UnsignedT::wrapping_from(value);
             // FIX as wrapping_from() not available in 0.5
             let bytes: [u8; 32] = value.to_le_bytes();
             uvalue = U256::from_le_bytes(bytes);
 
-            x.neg = false;
+            x.set_negative(false);
         }
 
         let mut size = 1;

@@ -1,6 +1,7 @@
+use crate::digits::{DigitBuf, Digits};
+use crate::ops::add::impls::s_as_ddigit;
 use crate::util::view::ArbiLikeView;
-use crate::{Arbi, Assign, Digit};
-use alloc::vec::Vec;
+use crate::{Arbi, Assign, DDigit, Digit};
 
 #[derive(Debug, Copy, Clone)]
 pub enum BitwiseOp {
@@ -52,7 +53,7 @@ fn smag_digit_of_neg_res(
 }
 
 #[inline]
-fn inplace_bitwise_op_nonneg(x: &mut Vec<Digit>, y: &[Digit], op: BitwiseOp) {
+fn inplace_bitwise_op_nonneg(x: &mut Digits, y: &[Digit], op: BitwiseOp) {
     let x_size = x.len();
     let y_size = y.len();
     let common = if x_size < y_size { x_size } else { y_size };
@@ -92,8 +93,8 @@ fn inplace_bitwise_op_nonneg(x: &mut Vec<Digit>, y: &[Digit], op: BitwiseOp) {
 }
 
 #[inline]
-fn assign_bitwise_op_nonneg(
-    z: &mut Vec<Digit>,
+fn assign_bitwise_op_nonneg<V: DigitBuf>(
+    z: &mut V,
     x: &[Digit],
     y: &[Digit],
     op: BitwiseOp,
@@ -332,14 +333,31 @@ macro_rules! bitwise_op_size_gte_impl {
         } else {
             $self.vec.truncate(z_size);
         }
-        $self.neg = z_is_neg;
+        $self.set_negative(z_is_neg);
         $self.trim();
     }};
 }
 
+/// x op y, for double digits.
+#[inline(always)]
+fn s_bitwise_op_ddigits(x: DDigit, y: DDigit, op: BitwiseOp) -> [Digit; 3] {
+    let z = match op {
+        BitwiseOp::And => x & y,
+        BitwiseOp::Ior => x | y,
+        BitwiseOp::Xor => x ^ y,
+    };
+    [z as Digit, (z >> Digit::BITS) as Digit, 0]
+}
+
 macro_rules! inplace_bitwise_op {
     ($self:expr, $other:expr, $op:expr) => {{
-        if !$self.neg && !$other.neg {
+        if !$self.is_negative() && !$other.is_negative() {
+            if let (Some(x), Some(y)) =
+                ($self.vec.as_inline(), s_as_ddigit(&$other.vec))
+            {
+                $self.vec.assign_three(s_bitwise_op_ddigits(x, y, $op));
+                return;
+            }
             inplace_bitwise_op_nonneg(&mut $self.vec, &$other.vec, $op);
             $self.trim();
             return;
@@ -354,8 +372,14 @@ macro_rules! inplace_bitwise_op {
                 return;
             }
             bitwise_op_size_gte_impl!(
-                $self, $self.vec, $other.vec, x_size, y_size, $self.neg,
-                $other.neg, $op
+                $self,
+                $self.vec,
+                $other.vec,
+                x_size,
+                y_size,
+                $self.is_negative(),
+                $other.is_negative(),
+                $op
             )
         } else {
             if $self.is_zero() {
@@ -365,14 +389,49 @@ macro_rules! inplace_bitwise_op {
                 return;
             }
             bitwise_op_size_gte_impl!(
-                $self, $other.vec, $self.vec, y_size, x_size, $other.neg,
-                $self.neg, $op
+                $self,
+                $other.vec,
+                $self.vec,
+                y_size,
+                x_size,
+                $other.is_negative(),
+                $self.is_negative(),
+                $op
             )
         };
     }};
 }
 
 impl Arbi {
+    /// x op y, if both are nonnegative and stored inline, in which case no
+    /// memory allocation occurs.
+    #[inline(always)]
+    pub(crate) fn bitwise_op_inline(
+        x: &Arbi,
+        y: &Arbi,
+        op: BitwiseOp,
+    ) -> Option<Arbi> {
+        if x.is_negative() || y.is_negative() {
+            return None;
+        }
+        let (x, y) = (x.vec.as_inline()?, y.vec.as_inline()?);
+        Some(Arbi::from_parts(
+            Digits::from_three(s_bitwise_op_ddigits(x, y, op)),
+            false,
+        ))
+    }
+
+    /// x op y, as a new integer.
+    pub(crate) fn bitwise_op_ref(x: &Arbi, y: &Arbi, op: BitwiseOp) -> Arbi {
+        let capacity = match op {
+            BitwiseOp::And => x.size().min(y.size()),
+            BitwiseOp::Ior | BitwiseOp::Xor => x.size().max(y.size()),
+        };
+        let mut ret = Arbi::with_capacity(capacity);
+        ret.assign_bitwise_operation(x, y, op);
+        ret
+    }
+
     pub(crate) fn inplace_bitwise_op(&mut self, other: &Arbi, op: BitwiseOp) {
         inplace_bitwise_op!(self, other, op);
     }
@@ -389,9 +448,19 @@ impl Arbi {
             } else {
                 (x, y, x.size(), y.size())
             };
-        if !x.neg && !y.neg {
-            assign_bitwise_op_nonneg(&mut self.vec, &x.vec, &y.vec, op);
-            self.neg = false;
+        if !x.is_negative() && !y.is_negative() {
+            if let (Some(x), Some(y)) = (x.vec.as_inline(), y.vec.as_inline()) {
+                self.vec.assign_three(s_bitwise_op_ddigits(x, y, op));
+                self.set_negative(false);
+                return;
+            }
+            match self.vec.as_mut_vec() {
+                Some(vec) => assign_bitwise_op_nonneg(vec, &x.vec, &y.vec, op),
+                None => {
+                    assign_bitwise_op_nonneg(&mut self.vec, &x.vec, &y.vec, op)
+                }
+            }
+            self.set_negative(false);
             self.trim();
             return;
         }
@@ -403,7 +472,14 @@ impl Arbi {
             return;
         }
         bitwise_op_size_gte_impl!(
-            self, x.vec, y.vec, x_size, y_size, x.neg, y.neg, op
+            self,
+            x.vec,
+            y.vec,
+            x_size,
+            y_size,
+            x.is_negative(),
+            y.is_negative(),
+            op
         );
     }
 
@@ -430,17 +506,17 @@ impl Arbi {
         self.inplace_bitwise_op(other, BitwiseOp::Xor);
     }
 
-    #[inline]
+    #[cfg(test)]
     pub(crate) fn assign_bitwise_and(&mut self, a: &Arbi, b: &Arbi) {
         self.assign_bitwise_operation(a, b, BitwiseOp::And)
     }
 
-    #[inline]
+    #[cfg(test)]
     pub(crate) fn assign_bitwise_ior(&mut self, a: &Arbi, b: &Arbi) {
         self.assign_bitwise_operation(a, b, BitwiseOp::Ior)
     }
 
-    #[inline]
+    #[cfg(test)]
     pub(crate) fn assign_bitwise_xor(&mut self, a: &Arbi, b: &Arbi) {
         self.assign_bitwise_operation(a, b, BitwiseOp::Xor)
     }

@@ -56,7 +56,7 @@ impl One for Arbi {
 
     #[inline]
     fn is_one(&self) -> bool {
-        !self.neg && self.vec == [1]
+        !self.is_negative() && *self.vec == [1]
     }
 }
 

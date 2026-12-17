@@ -30,7 +30,7 @@ use core::hash::{Hash, Hasher};
 impl Hash for Arbi {
     fn hash<H: Hasher>(&self, state: &mut H) {
         // See Arbi::cmp_()
-        let header = (self.vec.len() << 1) | usize::from(self.neg);
+        let header = (self.vec.len() << 1) | usize::from(self.is_negative());
         match self.vec[..] {
             [] => state.write_usize(header),
             [digit] => {

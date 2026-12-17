@@ -52,7 +52,7 @@ impl Arbi {
         }
         self.vec[max_size] = carry;
         self.trim();
-        self.neg = false;
+        self.set_negative(false);
     }
 
     /// \\( self = |self| - (|a| + |b|) \\), assuming |self| >= (|a| + |b|).
@@ -80,7 +80,7 @@ impl Arbi {
             borrow = Digit::from(borrow_p);
         }
         self.trim();
-        self.neg = false;
+        self.set_negative(false);
     }
 }
 

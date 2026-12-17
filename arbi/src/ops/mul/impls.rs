@@ -1,5 +1,7 @@
 use super::square::s_square;
 use crate::comparisons::s_cmp;
+use crate::digits::{DigitBuf, Digits};
+use crate::ops::add::impls::s_as_ddigit;
 use crate::ops::add::impls::{
     s_iadd, s_iadd_digit, s_isub, s_isub_aligned_from_other, s_isub_digit,
     s_sub,
@@ -761,12 +763,145 @@ pub(crate) fn s_mul_general(
     }
 }
 
+/// Return the three digits (least significant first) of the product of two
+/// double digits, if one of them is a single digit.
+#[inline(always)]
+fn s_mul_ddigits(a: DDigit, b: DDigit) -> Option<[Digit; 3]> {
+    let (u, v) = if (b >> Digit::BITS) == 0 {
+        (a, b)
+    } else if (a >> Digit::BITS) == 0 {
+        (b, a)
+    } else {
+        return None;
+    };
+    // (u_1 β + u_0) v, v a digit
+    let low: DDigit = (u as Digit as DDigit) * v;
+    // At most (β - 1)^2 + (β - 1) < β^2
+    let high: DDigit = (u >> Digit::BITS) * v + (low >> Digit::BITS);
+    Some([low as Digit, high as Digit, (high >> Digit::BITS) as Digit])
+}
+
+/// Return the four digits (least significant first) of the product of two
+/// double digits.
+#[inline]
+fn s_mul_ddigits_full(a: DDigit, b: DDigit) -> [Digit; 4] {
+    let lo = |x: DDigit| x as Digit as DDigit;
+    let hi = |x: DDigit| x >> Digit::BITS;
+    let (a0b0, a0b1) = (lo(a) * lo(b), lo(a) * hi(b));
+    let (a1b0, a1b1) = (hi(a) * lo(b), hi(a) * hi(b));
+    let sum_1 = hi(a0b0) + lo(a0b1) + lo(a1b0);
+    let sum_2 = hi(sum_1) + hi(a0b1) + hi(a1b0) + lo(a1b1);
+    let sum_3 = hi(sum_2) + hi(a1b1);
+    [
+        a0b0 as Digit,
+        sum_1 as Digit,
+        sum_2 as Digit,
+        sum_3 as Digit,
+    ]
+}
+
 impl Arbi {
+    /// self = (-1)^{neg} a b, for double digits a and b. No memory allocation
+    /// occurs if the product has at most two digits, or if `self` has room.
+    #[inline(always)]
+    fn assign_ddigit_product(&mut self, a: DDigit, b: DDigit, neg: bool) {
+        match s_mul_ddigits(a, b) {
+            Some(product) => {
+                self.vec.assign_three(product);
+                self.set_negative(neg && a != 0 && b != 0);
+            }
+            None => self.assign_ddigit_product_full(a, b, neg),
+        }
+    }
+
+    /// `Arbi::assign_ddigit_product()`, for a and b of two digits each.
+    fn assign_ddigit_product_full(&mut self, a: DDigit, b: DDigit, neg: bool) {
+        let product = s_mul_ddigits_full(a, b);
+        self.vec.clear();
+        // At least three digits... a and b are at least β
+        self.vec
+            .extend_from_slice(&product[..3 + usize::from(product[3] != 0)]);
+        self.set_negative(neg);
+    }
+
+    /// (-1)^{neg} a b, for double digits a and b. No memory allocation occurs
+    /// if the product has at most two digits.
+    #[inline(always)]
+    fn ddigit_product(a: DDigit, b: DDigit, neg: bool) -> Arbi {
+        match s_mul_ddigits(a, b) {
+            Some(product) => Arbi::from_parts(
+                Digits::from_three(product),
+                // Zero if and only if a factor is
+                neg && a != 0 && b != 0,
+            ),
+            None => Self::ddigit_product_full(a, b, neg),
+        }
+    }
+
+    /// `Arbi::ddigit_product()`, for a and b of two digits each.
+    fn ddigit_product_full(a: DDigit, b: DDigit, neg: bool) -> Arbi {
+        let product = s_mul_ddigits_full(a, b);
+        // At least three digits... a and b are at least β
+        Arbi::from_parts(
+            Digits::from_slice_with_spare(
+                &product[..3 + usize::from(product[3] != 0)],
+                0,
+            ),
+            neg,
+        )
+    }
+
+    /// a b, allocated once (if at all) at its final size.
+    #[inline(always)]
+    pub(crate) fn mul_ref(a: &Arbi, b: &Arbi) -> Arbi {
+        match (a.vec.as_inline(), b.vec.as_inline()) {
+            (Some(x), Some(y)) => {
+                Self::ddigit_product(x, y, a.is_negative() ^ b.is_negative())
+            }
+            _ => Self::mul_ref_general(a, b),
+        }
+    }
+
+    fn mul_ref_general(a: &Arbi, b: &Arbi) -> Arbi {
+        let neg = a.is_negative() ^ b.is_negative();
+        let square = core::ptr::eq(a, b);
+        let (a, b): (&[Digit], &[Digit]) = (&a.vec, &b.vec);
+        if a.is_empty() || b.is_empty() {
+            return Arbi::zero();
+        }
+        let mut vec = vec![0; a.len() + b.len()];
+        if square {
+            let mut scratch = vec![0; square_scratch_size(a.len())];
+            s_square(&mut vec, a, &mut scratch);
+        } else {
+            let mut scratch = vec![0; scratch_size(a.len(), b.len())];
+            s_mul_general(&mut vec, a, b, &mut scratch);
+        }
+        DigitBuf::trim(&mut vec);
+        Arbi {
+            vec: Digits::on_heap(vec, neg),
+        }
+    }
+
+    /// r = a b
+    #[cfg(test)]
     pub(crate) fn mul_(r: &mut Arbi, a: &Arbi, b: &Arbi) {
+        if let (Some(x), Some(y)) = (a.vec.as_inline(), b.vec.as_inline()) {
+            return r.assign_ddigit_product(
+                x,
+                y,
+                a.is_negative() ^ b.is_negative(),
+            );
+        }
         if a.is_zero() || b.is_zero() {
             r.make_zero();
             return;
         }
+        Self::mul_general(r, a, b);
+    }
+
+    /// r = a b, a, b != 0
+    fn mul_general(r: &mut Arbi, a: &Arbi, b: &Arbi) {
         r.vec.clear();
         r.vec.resize(a.size() + b.size(), 0);
         if core::ptr::eq(a, b) {
@@ -776,17 +911,59 @@ impl Arbi {
             let mut scratch = vec![0; scratch_size(a.size(), b.size())];
             s_mul_general(&mut r.vec, &a.vec, &b.vec, &mut scratch);
         }
-        r.neg = a.neg ^ b.neg;
+        r.set_negative(a.is_negative() ^ b.is_negative());
         r.trim();
     }
 
+    /// self *= rhs
+    #[inline(always)]
     pub(crate) fn mul_assign_(&mut self, rhs: &Arbi) {
+        match (self.vec.as_inline(), rhs.vec.as_inline()) {
+            (Some(x), Some(y)) => self.assign_ddigit_product(
+                x,
+                y,
+                self.is_negative() ^ rhs.is_negative(),
+            ),
+            _ => self.mul_assign_general(rhs),
+        }
+    }
+
+    fn mul_assign_general(&mut self, rhs: &Arbi) {
         if self.is_zero() || rhs.is_zero() {
             self.make_zero();
-            return;
+        } else if let [digit] = *rhs.vec {
+            Self::imul1add1(self, digit, None);
+            self.set_negative(self.is_negative() ^ (rhs.is_negative()));
+        } else {
+            let tmp = self.clone();
+            Self::mul_general(self, &tmp, rhs);
         }
-        let tmp = self.clone();
-        Self::mul_(self, &tmp, rhs);
+    }
+
+    /// self *= rhs
+    #[inline(always)]
+    pub(crate) fn mul_assign_arbi_like_view(&mut self, rhs: ArbiLikeView) {
+        match (self.vec.as_inline(), s_as_ddigit(rhs.vec)) {
+            (Some(x), Some(y)) => self.assign_ddigit_product(
+                x,
+                y,
+                self.is_negative() ^ rhs.is_negative(),
+            ),
+            _ => self.mul_assign_arbi_like_view_general(rhs),
+        }
+    }
+
+    fn mul_assign_arbi_like_view_general(&mut self, rhs: ArbiLikeView) {
+        if self.is_zero() || rhs.is_zero() {
+            self.make_zero();
+        } else if let [digit] = *rhs.vec {
+            Self::imul1add1(self, digit, None);
+            self.set_negative(self.is_negative() ^ (rhs.is_negative()));
+        } else {
+            let mut ret = Arbi::zero();
+            Self::mul_with_arbi_like_view(&mut ret, (&*self).into(), rhs);
+            *self = ret;
+        }
     }
 
     pub(crate) fn mul_with_arbi_like_view(
@@ -794,6 +971,13 @@ impl Arbi {
         a: ArbiLikeView,
         b: ArbiLikeView,
     ) {
+        if let (Some(x), Some(y)) = (s_as_ddigit(a.vec), s_as_ddigit(b.vec)) {
+            return r.assign_ddigit_product(
+                x,
+                y,
+                a.is_negative() ^ b.is_negative(),
+            );
+        }
         if a.is_zero() || b.is_zero() {
             r.make_zero();
             return;
@@ -802,7 +986,7 @@ impl Arbi {
         r.vec.resize(a.size() + b.size(), 0);
         let mut scratch = vec![0; scratch_size(a.size(), b.size())];
         s_mul_general(&mut r.vec, a.vec, b.vec, &mut scratch);
-        r.neg = a.neg ^ b.neg;
+        r.set_negative(a.is_negative() ^ b.is_negative());
         r.trim();
     }
 
@@ -822,7 +1006,7 @@ impl Arbi {
     #[inline(always)]
     pub(crate) fn imul1add1(x: &mut Self, v: Digit, k: Option<Digit>) {
         let mut k: Digit = k.unwrap_or(0);
-        for d in &mut x.vec {
+        for d in x.vec.iter_mut() {
             let t: DDigit = (*d as DDigit) * (v as DDigit) + (k as DDigit);
             k = (t >> Digit::BITS) as Digit; // floor(t / 2^{Digit::BITS})
             *d = t as Digit; // t mod 2^{Digit::BITS}

@@ -74,19 +74,22 @@ impl Arbi {
         // 2^{MAX_EXP} (not an f64), least pow of 2 that rounds to infinity
         const MAX_EXP: BitCount = f64::MAX_EXP as BitCount;
 
-        let magnitude = if self.is_zero() {
-            0.0
-        } else if self.size_bits() > MAX_EXP {
-            // At least 2^{MAX_EXP}
-            f64::INFINITY
-        } else {
-            let (m, e) = self.leading_bits_with_sticky();
-            // 2^{e}, 0 <= e <= MAX_EXP - 64
-            let scale = f64::from_bits((e as u64 + 1023) << 52);
-            // product exact unless equal to 2^{MAX_EXP}, which evaluates to
-            // infinity, as needed.
-            (m as f64) * scale
-        };
+        let magnitude =
+            if let Some(Ok(small)) = self.vec.as_inline().map(u64::try_from) {
+                small as f64
+            } else if self.is_zero() {
+                0.0
+            } else if self.size_bits() > MAX_EXP {
+                // At least 2^{MAX_EXP}
+                f64::INFINITY
+            } else {
+                let (m, e) = self.leading_bits_with_sticky();
+                // 2^{e}, 0 <= e <= MAX_EXP - 64
+                let scale = f64::from_bits((e as u64 + 1023) << 52);
+                // product exact unless equal to 2^{MAX_EXP}, which evaluates to
+                // infinity, as needed.
+                (m as f64) * scale
+            };
 
         if self.is_negative() {
             -magnitude

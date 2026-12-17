@@ -265,10 +265,7 @@ impl Arbi {
         if let Some(small) = self.checked_to_u128() {
             return Arbi::from(sqrtrem_u128(small).0);
         }
-        Arbi {
-            vec: isqrt_digits(&self.vec),
-            neg: false,
-        }
+        Arbi::from_parts(isqrt_digits(&self.vec).into(), false)
     }
 
     /// Replaces `self` with its square root, rounded down.
@@ -287,7 +284,7 @@ impl Arbi {
         if let Some(small) = self.checked_to_u128() {
             self.assign(sqrtrem_u128(small).0);
         } else {
-            self.vec = isqrt_digits(&self.vec);
+            self.vec.set_digits(isqrt_digits(&self.vec).into());
         }
     }
 }

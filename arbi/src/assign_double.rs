@@ -12,11 +12,18 @@
 //!   will saturate to the minimum value of the integer type.
 
 use crate::assign::Assign;
-use crate::{Arbi, Digit};
+use crate::{Arbi, DDigit, Digit};
 
 #[allow(clippy::unnecessary_cast)]
 const BASE_DBL: f64 = 2.0 * ((1 as Digit) << (Digit::BITS - 1)) as f64;
 const BASE_DBL_RECIPROCAL: f64 = 1.0 / BASE_DBL;
+
+/// Width of the fraction field of an `f64` (52).
+const FRACTION_BITS: u32 = f64::MANTISSA_DIGITS - 1;
+/// Width of the exponent field of an `f64` (11).
+const EXPONENT_BITS: u32 = u64::BITS - 1 - FRACTION_BITS;
+/// Bias of the exponent field of an `f64` (1023).
+const EXPONENT_BIAS: i32 = f64::MAX_EXP - 1;
 
 impl Assign<f64> for Arbi {
     /// Assign a floating-point value to an `Arbi`.
@@ -46,6 +53,38 @@ impl Assign<f64> for Arbi {
             return;
         }
 
+        /* Two fast paths */
+        if d.abs() < BASE_DBL {
+            self.vec.assign_three([d.abs() as Digit, 0, 0]);
+            self.set_negative(d < 0.0);
+            return;
+        }
+        if d.abs() < BASE_DBL * BASE_DBL {
+            // IEEE 754 binary64 layout: 1 sign bit, 11 exponent bits biased by
+            // 1023, and 52 fraction bits with an implicit leading one.
+            // Normal value: (2^52 + fraction) * 2^(biased − 1075)
+            // Subnormals cannot occur here as value >= 2^64 (ruled out by
+            // above)
+            let bits = d.to_bits();
+            let fraction = bits & ((1 << FRACTION_BITS) - 1);
+            let biased = (bits >> FRACTION_BITS) & ((1 << EXPONENT_BITS) - 1);
+            let significand = (fraction | (1 << FRACTION_BITS)) as DDigit;
+            let exponent =
+                biased as i32 - (EXPONENT_BIAS + FRACTION_BITS as i32);
+            let magnitude = if exponent >= 0 {
+                significand << exponent
+            } else {
+                significand >> -exponent
+            };
+            self.vec.assign_three([
+                magnitude as Digit,
+                (magnitude >> Digit::BITS) as Digit,
+                0,
+            ]);
+            self.set_negative(d < 0.0);
+            return;
+        }
+
         let neg: bool = d < 0.0;
         if neg {
             d = -d;
@@ -66,7 +105,7 @@ impl Assign<f64> for Arbi {
             d = (d - self.vec[i] as f64) * BASE_DBL;
         }
 
-        self.neg = neg;
+        self.set_negative(neg);
         self.trim();
     }
 }

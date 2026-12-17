@@ -16,7 +16,7 @@ impl core::ops::Neg for Arbi {
     type Output = Self;
     fn neg(mut self) -> Self {
         if self.size() != 0 {
-            self.neg = !self.neg;
+            self.set_negative(!self.is_negative());
         }
         self
     }
@@ -36,13 +36,11 @@ impl core::ops::Neg for Arbi {
 /// \\( O(n) \\)
 impl core::ops::Neg for &Arbi {
     type Output = Arbi;
+    #[inline]
     fn neg(self) -> Arbi {
-        if self.size() != 0 {
-            let ret = self.clone();
-            -ret
-        } else {
-            Arbi::zero()
-        }
+        let mut ret = self.clone();
+        ret.negate_mut();
+        ret
     }
 }
 

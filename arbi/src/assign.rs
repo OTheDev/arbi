@@ -56,6 +56,6 @@ impl Assign<&Arbi> for Arbi {
         self.vec.clear();
         self.vec.extend_from_slice(&value.vec);
 
-        self.neg = value.neg;
+        self.set_negative(value.is_negative());
     }
 }

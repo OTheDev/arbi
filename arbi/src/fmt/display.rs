@@ -19,7 +19,7 @@ use core::fmt;
 /// ```
 impl fmt::Display for Arbi {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match (&self.vec[..], self.neg) {
+        match (&self.vec[..], self.is_negative()) {
             ([], _) => return fmt::Display::fmt(&(0 as Digit), f),
             (&[lo], false) => return fmt::Display::fmt(&lo, f),
             (&[lo], true) => return fmt::Display::fmt(&-(lo as SDDigit), f),

@@ -1,5 +1,7 @@
+use crate::digits::Digits;
 use crate::Base;
 use crate::{Arbi, Digit};
+use alloc::vec::Vec;
 use core::fmt;
 use core::str::FromStr;
 
@@ -144,9 +146,30 @@ impl Arbi {
     /// assert_eq!(x, 987654321);
     /// ```
     pub fn from_str_base(s: &str, base: Base) -> Result<Self, ParseError> {
-        let mut res = Self::new();
-        res.assign_str_base(s, base)?;
-        Ok(res)
+        let (base_digits, has_minus_sign) =
+            Self::parse_str_sign_skip_leading_zeros(s)?;
+        if base_digits.is_empty() {
+            return Ok(Self::zero());
+        }
+        let capacity = Self::size_with_size_base_maybe_over_by_one(
+            base.value() as u32,
+            base_digits.len(),
+        );
+        if capacity <= Digits::INLINE_CAPACITY {
+            // Needs no memory allocation
+            let mut res = Self::new();
+            res.assign_str_base(s, base)?;
+            return Ok(res);
+        }
+        let mut vec = Vec::with_capacity(capacity);
+        Self::extend_with_str_radix(
+            &mut vec,
+            base_digits,
+            base.value() as u32,
+        )?;
+        Ok(Self {
+            vec: Digits::on_heap(vec, has_minus_sign),
+        })
     }
 }
 
