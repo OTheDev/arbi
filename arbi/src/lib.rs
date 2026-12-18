@@ -528,7 +528,11 @@ mod inline_tests {
                 2 => rng.gen::<u64>() as i128,
                 _ => rng.gen(),
             };
-            assert!(Arbi::from(i).vec.as_inline().is_some());
+            let from_i = Arbi::from(i);
+            assert_eq!(
+                from_i.vec.as_inline().is_some(),
+                from_i.size() <= Digits::INLINE_CAPACITY
+            );
             assert_eq!(Arbi::from(i).wrapping_to_i128(), i);
             assert_eq!(Arbi::from(i as u128).wrapping_to_u128(), i as u128);
             assert_eq!(Arbi::from(i as i64).wrapping_to_i64(), i as i64);
