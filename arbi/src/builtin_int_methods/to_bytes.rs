@@ -232,33 +232,6 @@ impl Arbi {
             self.to_le_bytes()
         }
     }
-
-    /// Deprecated name for [`Arbi::to_le_bytes()`].
-    #[deprecated(
-        since = "0.10.0",
-        note = "use `to_le_bytes()`, which now has these semantics"
-    )]
-    pub fn to_le_bytes_signed(&self) -> Vec<u8> {
-        self.to_le_bytes()
-    }
-
-    /// Deprecated name for [`Arbi::to_be_bytes()`].
-    #[deprecated(
-        since = "0.10.0",
-        note = "use `to_be_bytes()`, which now has these semantics"
-    )]
-    pub fn to_be_bytes_signed(&self) -> Vec<u8> {
-        self.to_be_bytes()
-    }
-
-    /// Deprecated name for [`Arbi::to_ne_bytes()`].
-    #[deprecated(
-        since = "0.10.0",
-        note = "use `to_ne_bytes()`, which now has these semantics"
-    )]
-    pub fn to_ne_bytes_signed(&self) -> Vec<u8> {
-        self.to_ne_bytes()
-    }
 }
 
 #[cfg(test)]
@@ -484,17 +457,6 @@ mod tests {
             let mut be = a.to_be_bytes_magnitude();
             be.reverse();
             assert_eq!(extend(&be, 0), v.to_le_bytes(), "{}", v);
-        }
-    }
-
-    #[test]
-    #[allow(deprecated)]
-    fn deprecated_names() {
-        for v in [0_i64, 0x70, -0x70, 0x90, -0x90, i64::MIN, i64::MAX] {
-            let x = Arbi::from(v);
-            assert_eq!(x.to_le_bytes_signed(), x.to_le_bytes());
-            assert_eq!(x.to_be_bytes_signed(), x.to_be_bytes());
-            assert_eq!(x.to_ne_bytes_signed(), x.to_ne_bytes());
         }
     }
 }
