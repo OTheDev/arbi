@@ -1,4 +1,4 @@
-//! [`Sum`] and [`Product`], for iterators of integers.
+//! [`Sum`] and [`Product`], for iterators of integers
 
 use crate::ops::mul::MUL_KARATSUBA_CUTOFF;
 use crate::Arbi;
