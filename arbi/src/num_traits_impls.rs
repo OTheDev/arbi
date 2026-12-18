@@ -247,20 +247,14 @@ impl Euclid for Arbi {
 /// `None` is returned if and only if the divisor is zero.
 #[cfg_attr(docsrs, doc(cfg(feature = "num-traits")))]
 impl CheckedEuclid for Arbi {
+    #[inline]
     fn checked_div_euclid(&self, v: &Self) -> Option<Self> {
-        if Arbi::is_zero(v) {
-            None
-        } else {
-            Some(self.div_euclid_ref(v))
-        }
+        Arbi::checked_div_euclid(self, v)
     }
 
+    #[inline]
     fn checked_rem_euclid(&self, v: &Self) -> Option<Self> {
-        if Arbi::is_zero(v) {
-            None
-        } else {
-            Some(self.rem_euclid_ref(v))
-        }
+        Arbi::checked_rem_euclid(self, v)
     }
 
     fn checked_div_rem_euclid(&self, v: &Self) -> Option<(Self, Self)> {
@@ -321,12 +315,9 @@ impl CheckedNeg for Arbi {
 /// `None` is returned if and only if the divisor is zero.
 #[cfg_attr(docsrs, doc(cfg(feature = "num-traits")))]
 impl CheckedDiv for Arbi {
+    #[inline]
     fn checked_div(&self, v: &Self) -> Option<Self> {
-        if Arbi::is_zero(v) {
-            None
-        } else {
-            Some(self / v)
-        }
+        Arbi::checked_div(self, v)
     }
 }
 
@@ -335,12 +326,9 @@ impl CheckedDiv for Arbi {
 /// `None` is returned if and only if the divisor is zero.
 #[cfg_attr(docsrs, doc(cfg(feature = "num-traits")))]
 impl CheckedRem for Arbi {
+    #[inline]
     fn checked_rem(&self, v: &Self) -> Option<Self> {
-        if Arbi::is_zero(v) {
-            None
-        } else {
-            Some(self % v)
-        }
+        Arbi::checked_rem(self, v)
     }
 }
 
