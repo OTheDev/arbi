@@ -32,6 +32,7 @@ pub mod docs;
 mod exponentiation;
 mod fits;
 mod fmt;
+mod from_bool;
 mod from_double;
 mod from_integral;
 mod from_string;
@@ -62,6 +63,7 @@ mod to_double;
 mod to_integral;
 mod to_string;
 mod to_twos_complement;
+mod try_from;
 mod uints;
 mod unary_ops;
 mod util;
@@ -78,6 +80,7 @@ pub use modulus::{Modulus, Residue};
 #[cfg(feature = "rand")]
 #[cfg_attr(docsrs, doc(cfg(feature = "rand")))]
 pub use random::RandomArbi;
+pub use try_from::TryFromArbiError;
 
 /// Unsigned integer type representing a base-[`Arbi::BASE`] digit.
 #[cfg(target_pointer_width = "64")]

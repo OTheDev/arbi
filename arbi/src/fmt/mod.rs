@@ -3,6 +3,7 @@ use core::fmt;
 
 mod binary;
 mod display;
+mod exp;
 mod hex;
 mod octal;
 

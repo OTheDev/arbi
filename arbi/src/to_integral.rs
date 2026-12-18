@@ -25,9 +25,9 @@ impl Arbi {
     /// This is "wrapping".
     ///
     /// # Note
-    /// - `From<Arbi>` and `From<&Arbi>` are implemented for each primitive
-    ///   integral type and has the same semantics. See, for example,
-    ///   [`impl From<&Arbi> for i32`](#impl-From<%26Arbi>-for-i32).
+    /// - For a conversion that fails if the value is out of range, use
+    ///   `TryFrom<Arbi>` or `TryFrom<&Arbi>`, which are implemented for each
+    ///   primitive integer type, or the corresponding `checked_to_*()` method.
     /// - In Rust, casting from a larger primitive integer type to a smaller
     ///   integer type truncates. This function has the same semantics.
     ///
@@ -44,7 +44,7 @@ impl Arbi {
     /// let z: i16 = x.wrapping_to_i16();
     /// assert_eq!(y, i32::MIN);
     /// assert_eq!(z, i32::MIN as i16);
-    /// assert_eq!(i16::from(&x), i32::MIN as i16);
+    /// assert!(i16::try_from(&x).is_err());
     /// ```
     #[inline]
     pub fn $to_unchecked(&self) -> $t {
@@ -282,48 +282,6 @@ mod $to_unchecked {
                 }
             }
         }
-    }
-}
-
-/// Equivalent to converting an `Arbi` integer to this type using its
-/// corresponding `wrapping_to_*()` method. For example, see
-/// [`Arbi::wrapping_to_u32()`].
-///
-/// Please note that `From<&Arbi>` is also implemented. See, for example,
-/// [`impl From<&Arbi> for i32`](#impl-From<%26Arbi>-for-i32).
-///
-/// # Examples
-/// ```
-/// use arbi::Arbi;
-/// let a = Arbi::from(123456789); // 0b111010110111100110100010101
-/// let a_clone = a.clone();
-/// let b = u32::from(a);
-/// assert_eq!(b, 123456789);
-/// let c = u16::from(a_clone);
-/// assert_eq!(c, 52501); // 0b1100110100010101
-/// ```
-impl From<Arbi> for $t {
-    fn from(arbi: Arbi) -> Self {
-        arbi.$to_unchecked()
-    }
-}
-
-/// Equivalent to converting an `Arbi` integer to this type using its
-/// corresponding `wrapping_to_*()` method. For example, see
-/// [`Arbi::wrapping_to_u32()`].
-///
-/// # Examples
-/// ```
-/// use arbi::Arbi;
-/// let a = Arbi::from(123456789); // 0b111010110111100110100010101
-/// let b = u32::from(&a);
-/// assert_eq!(b, 123456789);
-/// let c = u16::from(&a);
-/// assert_eq!(c, 52501); // 0b1100110100010101
-/// ```
-impl From<&Arbi> for $t {
-    fn from(arbi: &Arbi) -> Self {
-        arbi.$to_unchecked()
     }
 }
 
