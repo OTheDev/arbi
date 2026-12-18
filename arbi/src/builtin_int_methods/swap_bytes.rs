@@ -1,4 +1,4 @@
-use crate::Arbi;
+use crate::{Arbi, DDigit, Digit};
 
 /* TODO IMPORTANT: bug */
 
@@ -31,14 +31,24 @@ impl Arbi {
     ///
     /// The sign remains unchanged.
     pub fn swap_bytes_mut(&mut self) {
-        let len = self.vec.len();
-        for i in 0..(len / 2) {
-            self.vec[i] = self.vec[i].swap_bytes();
-            self.vec[len - 1 - i] = self.vec[len - 1 - i].swap_bytes();
-            self.vec.swap(i, len - 1 - i);
+        if let Some(value) = self.vec.as_inline() {
+            // At most two digits, as one double digit
+            let reversed = if self.vec.len() == 2 {
+                value.swap_bytes()
+            } else {
+                (value as Digit).swap_bytes() as DDigit
+            };
+            self.vec.assign_three([
+                reversed as Digit,
+                (reversed >> Digit::BITS) as Digit,
+                0,
+            ]);
+            return;
         }
-        if len % 2 != 0 {
-            self.vec[len / 2] = self.vec[len / 2].swap_bytes();
+        let digits: &mut [Digit] = &mut self.vec;
+        digits.reverse();
+        for digit in digits {
+            *digit = digit.swap_bytes();
         }
         self.trim();
     }
@@ -105,5 +115,30 @@ mod tests {
 
         let a = Arbi::from(DDigit::MAX);
         assert_eq!(a.swap_bytes(), DDigit::MAX.swap_bytes() as u128);
+    }
+
+    #[test]
+    fn more_than_two_digits() {
+        let (mut rng, _) = get_seedable_rng();
+        let die = get_uniform_die(Digit::MIN, Digit::MAX);
+        for i in 0..1000 {
+            // Top digit of the result is zero every fourth iteration
+            let low = if i % 4 == 0 { 0 } else { die.sample(&mut rng) };
+            let digits = [low, die.sample(&mut rng), die.sample(&mut rng) | 1];
+            let expected = [
+                digits[2].swap_bytes(),
+                digits[1].swap_bytes(),
+                digits[0].swap_bytes(),
+            ];
+            for negative in [false, true] {
+                let a = Arbi::from_slice(&digits, negative);
+                let expected = Arbi::from_slice(&expected, negative);
+                assert_eq!(a.swap_bytes_ref(), expected);
+                let mut b = a.clone();
+                b.swap_bytes_mut();
+                assert_eq!(b, expected);
+                assert_eq!(a.swap_bytes(), expected);
+            }
+        }
     }
 }

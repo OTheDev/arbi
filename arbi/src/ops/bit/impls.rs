@@ -10,46 +10,157 @@ pub enum BitwiseOp {
     Xor,
 }
 
-#[inline]
-fn tcom_digit_of_neg_arg(digit: Digit, carry: &mut bool) -> Digit {
-    let (digit, overflow) = (!digit).overflowing_add(*carry as Digit);
-    *carry = overflow;
-    digit
+struct TwosComplement {
+    mask: Digit,
+    carry: bool,
 }
 
-#[inline]
-fn smag_digit_of_pos_res(
-    x_digit: Digit,
-    y_digit: Digit,
-    op: BitwiseOp,
-) -> Digit {
-    match op {
-        BitwiseOp::And => x_digit & y_digit,
-        BitwiseOp::Ior => x_digit | y_digit,
-        BitwiseOp::Xor => x_digit ^ y_digit,
+impl TwosComplement {
+    #[inline(always)]
+    fn new(negative: bool) -> Self {
+        Self {
+            mask: if negative { Digit::MAX } else { 0 },
+            carry: negative,
+        }
+    }
+
+    #[inline(always)]
+    fn next(&mut self, digit: Digit) -> Digit {
+        let inverted = digit ^ self.mask;
+        let converted = inverted.wrapping_add(Digit::from(self.carry));
+        self.carry &= inverted == Digit::MAX;
+        converted
     }
 }
 
-#[inline]
-fn smag_digit_of_neg_res(
-    x_digit: Digit,
-    y_digit: Digit,
+/// Whether x op y is negative, given whether x and y are.
+#[inline(always)]
+fn result_is_negative(x_neg: bool, y_neg: bool, op: BitwiseOp) -> bool {
+    match op {
+        BitwiseOp::And => x_neg & y_neg,
+        BitwiseOp::Ior => x_neg | y_neg,
+        BitwiseOp::Xor => x_neg ^ y_neg,
+    }
+}
+
+/// The number of digits x op y can have, before a carry out of them
+#[inline(always)]
+fn result_size(
+    longer: usize,
+    shorter: usize,
+    shorter_neg: bool,
     op: BitwiseOp,
-    carry: &mut bool,
-) -> Digit {
-    let (digit, overflow) = match op {
-        BitwiseOp::And => {
-            (!(x_digit & y_digit)).overflowing_add(*carry as Digit)
-        }
-        BitwiseOp::Ior => {
-            (!(x_digit | y_digit)).overflowing_add(*carry as Digit)
-        }
-        BitwiseOp::Xor => {
-            (!(x_digit ^ y_digit)).overflowing_add(*carry as Digit)
-        }
-    };
-    *carry = overflow;
-    digit
+) -> usize {
+    match (op, shorter_neg) {
+        (BitwiseOp::And, false) | (BitwiseOp::Ior, true) => shorter,
+        _ => longer,
+    }
+}
+
+/// Replace the digits of x in `z` with those of x op y.
+#[inline(always)]
+fn combine_into_first(
+    z: &mut [Digit],
+    y: &[Digit],
+    [x_neg, y_neg, z_neg]: [bool; 3],
+    f: impl Fn(Digit, Digit) -> Digit,
+) -> bool {
+    let mut x_form = TwosComplement::new(x_neg);
+    let mut y_form = TwosComplement::new(y_neg);
+    let mut z_form = TwosComplement::new(z_neg);
+
+    // While a one is carried, which rarely passes the first digit
+    let mut carried = 0;
+    while carried < z.len() && (x_form.carry | y_form.carry | z_form.carry) {
+        let y_digit = y.get(carried).copied().unwrap_or(0);
+        z[carried] =
+            z_form.next(f(x_form.next(z[carried]), y_form.next(y_digit)));
+        carried += 1;
+    }
+
+    // The rest, without carries
+    let (x_mask, y_mask, z_mask) = (x_form.mask, y_form.mask, z_form.mask);
+    let z = &mut z[carried..];
+    let y = y.get(carried..).unwrap_or(&[]);
+    let (z_lo, z_hi) = z.split_at_mut(z.len().min(y.len()));
+    for (z_digit, &y_digit) in z_lo.iter_mut().zip(y) {
+        *z_digit = f(*z_digit ^ x_mask, y_digit ^ y_mask) ^ z_mask;
+    }
+    for z_digit in z_hi {
+        *z_digit = f(*z_digit ^ x_mask, y_mask) ^ z_mask;
+    }
+    z_form.carry
+}
+
+/// As [`combine_into_first()`].
+///
+/// Assumes num_digits(x) >= num_digits(z) >= num_digits(y)
+#[inline(always)]
+fn combine_into(
+    z: &mut [Digit],
+    x: &[Digit],
+    y: &[Digit],
+    [x_neg, y_neg, z_neg]: [bool; 3],
+    f: impl Fn(Digit, Digit) -> Digit,
+) -> bool {
+    debug_assert!(x.len() >= z.len() && z.len() >= y.len());
+    let mut x_form = TwosComplement::new(x_neg);
+    let mut y_form = TwosComplement::new(y_neg);
+    let mut z_form = TwosComplement::new(z_neg);
+
+    // While a one is carried, which is seldom past the first digit
+    let mut carried = 0;
+    while carried < z.len() && (x_form.carry | y_form.carry | z_form.carry) {
+        let y_digit = y.get(carried).copied().unwrap_or(0);
+        z[carried] =
+            z_form.next(f(x_form.next(x[carried]), y_form.next(y_digit)));
+        carried += 1;
+    }
+
+    // The rest, without carries
+    let (x_mask, y_mask, z_mask) = (x_form.mask, y_form.mask, z_form.mask);
+    let (z, x) = (&mut z[carried..], &x[carried..]);
+    let y = y.get(carried..).unwrap_or(&[]);
+    let (z_lo, z_hi) = z.split_at_mut(y.len());
+    let (x_lo, x_hi) = x.split_at(y.len());
+    for ((z_digit, &x_digit), &y_digit) in z_lo.iter_mut().zip(x_lo).zip(y) {
+        *z_digit = f(x_digit ^ x_mask, y_digit ^ y_mask) ^ z_mask;
+    }
+    for (z_digit, &x_digit) in z_hi.iter_mut().zip(x_hi) {
+        *z_digit = f(x_digit ^ x_mask, y_mask) ^ z_mask;
+    }
+    z_form.carry
+}
+
+/// [`combine_into_first()`] for `op`, with a loop for each operation.
+#[inline]
+fn bitwise_op_into_first(
+    z: &mut [Digit],
+    y: &[Digit],
+    signs: [bool; 3],
+    op: BitwiseOp,
+) -> bool {
+    match op {
+        BitwiseOp::And => combine_into_first(z, y, signs, |a, b| a & b),
+        BitwiseOp::Ior => combine_into_first(z, y, signs, |a, b| a | b),
+        BitwiseOp::Xor => combine_into_first(z, y, signs, |a, b| a ^ b),
+    }
+}
+
+/// [`combine_into()`] for `op`, with a loop for each operation.
+#[inline]
+fn bitwise_op_into(
+    z: &mut [Digit],
+    x: &[Digit],
+    y: &[Digit],
+    signs: [bool; 3],
+    op: BitwiseOp,
+) -> bool {
+    match op {
+        BitwiseOp::And => combine_into(z, x, y, signs, |a, b| a & b),
+        BitwiseOp::Ior => combine_into(z, x, y, signs, |a, b| a | b),
+        BitwiseOp::Xor => combine_into(z, x, y, signs, |a, b| a ^ b),
+    }
 }
 
 #[inline]
@@ -119,225 +230,6 @@ fn assign_bitwise_op_nonneg<V: DigitBuf>(
     }
 }
 
-/*
-(1) x_size >= y_size.
-(2) Result is stored in self.
-(3) Exactly one of x_vec, y_vec can be self.vec, but neither of them is
-    perfectly acceptable too.
-*/
-macro_rules! bitwise_op_size_gte_impl {
-    ($self:expr, $x_vec:expr, $y_vec:expr, $x_size:expr, $y_size:expr, $x_neg:expr, $y_neg:expr, $op:expr) => {{
-        debug_assert!($x_vec.len() == $x_size);
-        debug_assert!($y_vec.len() == $y_size);
-        debug_assert!($x_size >= $y_size);
-        let z_is_neg: bool = match $op {
-            BitwiseOp::And => $x_neg & $y_neg,
-            BitwiseOp::Ior => $x_neg | $y_neg,
-            BitwiseOp::Xor => $x_neg ^ $y_neg,
-        };
-        let z_size: usize = match $op {
-            BitwiseOp::And => {
-                if $y_neg {
-                    $x_size
-                } else {
-                    $y_size
-                }
-            }
-            BitwiseOp::Ior => {
-                if $y_neg {
-                    $y_size
-                } else {
-                    $x_size
-                }
-            }
-            BitwiseOp::Xor => $x_size,
-        };
-        $self.vec.resize(z_size + (z_is_neg as usize), 0);
-        let carry = match ($x_neg, $y_neg) {
-            (false, false) => {
-                /* (x >= 0, y >= 0) ==> y bits are 00...0 in [$y_size, ...) */
-                for j in 0..$y_size {
-                    $self.vec[j] =
-                        smag_digit_of_pos_res($x_vec[j], $y_vec[j], $op);
-                }
-                for j in $y_size..z_size {
-                    $self.vec[j] = smag_digit_of_pos_res($x_vec[j], 0, $op);
-                }
-                false
-            }
-            (false, true) => {
-                /* (x >= 0, y < 0) ==> y bits are 11...1 in [$y_size, ...) */
-                let mut y_overflow = true;
-                match z_is_neg {
-                    true => {
-                        let mut z_overflow = true;
-                        for j in 0..$y_size {
-                            let y_digit = tcom_digit_of_neg_arg(
-                                $y_vec[j],
-                                &mut y_overflow,
-                            );
-                            $self.vec[j] = smag_digit_of_neg_res(
-                                $x_vec[j],
-                                y_digit,
-                                $op,
-                                &mut z_overflow,
-                            );
-                        }
-                        for j in $y_size..z_size {
-                            $self.vec[j] = smag_digit_of_neg_res(
-                                $x_vec[j],
-                                Digit::MAX,
-                                $op,
-                                &mut z_overflow,
-                            );
-                        }
-                        z_overflow
-                    }
-                    false => {
-                        for j in 0..$y_size {
-                            let y_digit = tcom_digit_of_neg_arg(
-                                $y_vec[j],
-                                &mut y_overflow,
-                            );
-                            $self.vec[j] =
-                                smag_digit_of_pos_res($x_vec[j], y_digit, $op);
-                        }
-                        for j in $y_size..z_size {
-                            $self.vec[j] = smag_digit_of_pos_res(
-                                $x_vec[j],
-                                Digit::MAX,
-                                $op,
-                            );
-                        }
-                        false
-                    }
-                }
-            }
-            (true, false) => {
-                /* (x < 0, y >= 0) ==> y bits are 00...0 in [$y_size, ...) */
-                let mut x_overflow = true;
-                match z_is_neg {
-                    true => {
-                        let mut z_overflow = true;
-                        for j in 0..$y_size {
-                            let x_digit = tcom_digit_of_neg_arg(
-                                $x_vec[j],
-                                &mut x_overflow,
-                            );
-                            $self.vec[j] = smag_digit_of_neg_res(
-                                x_digit,
-                                $y_vec[j],
-                                $op,
-                                &mut z_overflow,
-                            );
-                        }
-                        for j in $y_size..z_size {
-                            let x_digit = tcom_digit_of_neg_arg(
-                                $x_vec[j],
-                                &mut x_overflow,
-                            );
-                            $self.vec[j] = smag_digit_of_neg_res(
-                                x_digit,
-                                0,
-                                $op,
-                                &mut z_overflow,
-                            );
-                        }
-                        z_overflow
-                    }
-                    false => {
-                        for j in 0..$y_size {
-                            let x_digit = tcom_digit_of_neg_arg(
-                                $x_vec[j],
-                                &mut x_overflow,
-                            );
-                            $self.vec[j] =
-                                smag_digit_of_pos_res(x_digit, $y_vec[j], $op);
-                        }
-                        /* No second loop needed.
-                          And: since y >= 0, y_size applies.
-                          Ior: result sign is $x_neg | $y_neg, so z_is_neg is
-                               true.
-                          Xor: result sign is $x_neg ^ $y_neg, so z_is_neg is
-                               true.
-                        */
-                        false
-                    }
-                }
-            }
-            (true, true) => {
-                /* (x < 0, y < 0) ==> y bits are 11...1 in [$y_size, ...) */
-                let mut x_overflow = true;
-                let mut y_overflow = true;
-                match z_is_neg {
-                    true => {
-                        let mut z_overflow = true;
-                        for j in 0..$y_size {
-                            let x_digit = tcom_digit_of_neg_arg(
-                                $x_vec[j],
-                                &mut x_overflow,
-                            );
-                            let y_digit = tcom_digit_of_neg_arg(
-                                $y_vec[j],
-                                &mut y_overflow,
-                            );
-                            $self.vec[j] = smag_digit_of_neg_res(
-                                x_digit,
-                                y_digit,
-                                $op,
-                                &mut z_overflow,
-                            );
-                        }
-                        for j in $y_size..z_size {
-                            let x_digit = tcom_digit_of_neg_arg(
-                                $x_vec[j],
-                                &mut x_overflow,
-                            );
-                            $self.vec[j] = smag_digit_of_neg_res(
-                                x_digit,
-                                Digit::MAX,
-                                $op,
-                                &mut z_overflow,
-                            );
-                        }
-                        z_overflow
-                    }
-                    false => {
-                        for j in 0..$y_size {
-                            let x_digit = tcom_digit_of_neg_arg(
-                                $x_vec[j],
-                                &mut x_overflow,
-                            );
-                            let y_digit = tcom_digit_of_neg_arg(
-                                $y_vec[j],
-                                &mut y_overflow,
-                            );
-                            $self.vec[j] =
-                                smag_digit_of_pos_res(x_digit, y_digit, $op);
-                        }
-                        for j in $y_size..z_size {
-                            let x_digit = tcom_digit_of_neg_arg(
-                                $x_vec[j],
-                                &mut x_overflow,
-                            );
-                            $self.vec[j] =
-                                smag_digit_of_pos_res(x_digit, Digit::MAX, $op);
-                        }
-                        false
-                    }
-                }
-            }
-        };
-        if carry {
-            $self.vec[z_size] = 1;
-        } else {
-            $self.vec.truncate(z_size);
-        }
-        $self.set_negative(z_is_neg);
-        $self.trim();
-    }};
-}
-
 /// x op y, for double digits.
 #[inline(always)]
 fn s_bitwise_op_ddigits(x: DDigit, y: DDigit, op: BitwiseOp) -> [Digit; 3] {
@@ -362,43 +254,19 @@ macro_rules! inplace_bitwise_op {
             $self.trim();
             return;
         }
-        let x_size: usize = $self.size();
-        let y_size: usize = $other.size();
-        if x_size >= y_size {
-            if $other.is_zero() {
-                if let BitwiseOp::And = $op {
-                    $self.make_zero();
-                }
-                return;
+        if $other.is_zero() {
+            if let BitwiseOp::And = $op {
+                $self.make_zero();
             }
-            bitwise_op_size_gte_impl!(
-                $self,
-                $self.vec,
-                $other.vec,
-                x_size,
-                y_size,
-                $self.is_negative(),
-                $other.is_negative(),
-                $op
-            )
-        } else {
-            if $self.is_zero() {
-                if let BitwiseOp::Ior | BitwiseOp::Xor = $op {
-                    $self.assign($other);
-                }
-                return;
+            return;
+        }
+        if $self.is_zero() {
+            if let BitwiseOp::Ior | BitwiseOp::Xor = $op {
+                $self.assign($other);
             }
-            bitwise_op_size_gte_impl!(
-                $self,
-                $other.vec,
-                $self.vec,
-                y_size,
-                x_size,
-                $other.is_negative(),
-                $self.is_negative(),
-                $op
-            )
-        };
+            return;
+        }
+        $self.inplace_bitwise_op_signed(&$other.vec, $other.is_negative(), $op);
     }};
 }
 
@@ -423,9 +291,15 @@ impl Arbi {
 
     /// x op y, as a new integer.
     pub(crate) fn bitwise_op_ref(x: &Arbi, y: &Arbi, op: BitwiseOp) -> Arbi {
-        let capacity = match op {
-            BitwiseOp::And => x.size().min(y.size()),
-            BitwiseOp::Ior | BitwiseOp::Xor => x.size().max(y.size()),
+        let capacity = if x.is_negative() || y.is_negative() {
+            let z_is_neg =
+                result_is_negative(x.is_negative(), y.is_negative(), op);
+            x.size().max(y.size()) + usize::from(z_is_neg)
+        } else {
+            match op {
+                BitwiseOp::And => x.size().min(y.size()),
+                BitwiseOp::Ior | BitwiseOp::Xor => x.size().max(y.size()),
+            }
         };
         let mut ret = Arbi::with_capacity(capacity);
         ret.assign_bitwise_operation(x, y, op);
@@ -471,16 +345,47 @@ impl Arbi {
             }
             return;
         }
-        bitwise_op_size_gte_impl!(
-            self,
-            x.vec,
-            y.vec,
-            x_size,
-            y_size,
-            x.is_negative(),
-            y.is_negative(),
-            op
-        );
+        let signs @ [_, y_neg, z_neg] = {
+            let (x_neg, y_neg) = (x.is_negative(), y.is_negative());
+            [x_neg, y_neg, result_is_negative(x_neg, y_neg, op)]
+        };
+        let z_size = result_size(x_size, y_size, y_neg, op);
+        self.vec.resize(z_size, 0);
+        let carry = bitwise_op_into(&mut self.vec, &x.vec, &y.vec, signs, op);
+        self.finish_bitwise_op(z_neg, carry);
+    }
+
+    /// self op= y, for operands that are not both nonnegative.
+    fn inplace_bitwise_op_signed(
+        &mut self,
+        y: &[Digit],
+        y_neg: bool,
+        op: BitwiseOp,
+    ) {
+        let (x_size, x_neg) = (self.size(), self.is_negative());
+        let z_neg = result_is_negative(x_neg, y_neg, op);
+        let z_size = if x_size >= y.len() {
+            result_size(x_size, y.len(), y_neg, op)
+        } else {
+            result_size(y.len(), x_size, x_neg, op)
+        };
+        if z_size != x_size {
+            self.vec.resize(z_size, 0);
+        }
+        let signs = [x_neg, y_neg, z_neg];
+        let carry = bitwise_op_into_first(&mut self.vec, y, signs, op);
+        self.finish_bitwise_op(z_neg, carry);
+    }
+
+    /// The digits are already in place, except maybe a carry if `carry`. Sign
+    /// might not be set as well, so finish here.
+    #[inline(always)]
+    fn finish_bitwise_op(&mut self, z_neg: bool, carry: bool) {
+        if carry {
+            self.vec.push(1);
+        }
+        self.set_negative(z_neg);
+        self.trim();
     }
 
     pub(crate) fn inplace_bitwise_op_with_arbi_like_view(
@@ -593,6 +498,85 @@ mod tests {
                         assert_eq!((&a ^ &b) + ((&a & &b) << 1_u32), sum);
                         assert_eq!((&a | &b) + (&a & &b), sum);
                     }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn signed_operands_with_carries() {
+        const WIDTH: usize = 6;
+
+        fn twos_complement(digits: &mut [Digit; WIDTH]) {
+            let mut carry = true;
+            for digit in digits {
+                let (negated, overflow) =
+                    (!*digit).overflowing_add(carry as Digit);
+                *digit = negated;
+                carry = overflow;
+            }
+        }
+
+        fn form(a: &Arbi) -> [Digit; WIDTH] {
+            let mut digits = [0; WIDTH];
+            digits[..a.size()].copy_from_slice(&a.vec);
+            if a.is_negative() {
+                twos_complement(&mut digits);
+            }
+            digits
+        }
+
+        fn reference(x: &Arbi, y: &Arbi, op: BitwiseOp) -> Arbi {
+            let (x, y) = (form(x), form(y));
+            let mut z = [0; WIDTH];
+            for i in 0..WIDTH {
+                z[i] = match op {
+                    BitwiseOp::And => x[i] & y[i],
+                    BitwiseOp::Ior => x[i] | y[i],
+                    BitwiseOp::Xor => x[i] ^ y[i],
+                };
+            }
+            let negative = z[WIDTH - 1] >> (Digit::BITS - 1) != 0;
+            if negative {
+                twos_complement(&mut z);
+            }
+            Arbi::from_digits(z.to_vec(), negative)
+        }
+
+        let patterns = [0, 1, Digit::MAX, 1 << (Digit::BITS - 1)];
+        let mut values = vec![Arbi::zero()];
+        for size in 1..=4_usize {
+            for code in 0..patterns.len().pow(size as u32) {
+                let digits: vec::Vec<Digit> = (0..size)
+                    .map(|i| patterns[code / patterns.len().pow(i as u32) % 4])
+                    .collect();
+                if digits[size - 1] != 0 {
+                    values.push(Arbi::from_digits(digits.clone(), false));
+                    values.push(Arbi::from_digits(digits, true));
+                }
+            }
+        }
+
+        let mut result = Arbi::zero();
+        for x in &values {
+            for y in &values {
+                for op in [BitwiseOp::And, BitwiseOp::Ior, BitwiseOp::Xor] {
+                    let expected = reference(x, y, op);
+
+                    result.assign_bitwise_operation(x, y, op);
+                    assert_eq!(result, expected, "{:?} {} {}", op, x, y);
+                    assert_eq!(Arbi::bitwise_op_ref(x, y, op), expected);
+
+                    let mut t = x.clone();
+                    t.inplace_bitwise_op(y, op);
+                    assert_eq!(t, expected, "{:?} {} {}", op, x, y);
+
+                    let mut t = x.clone();
+                    t.inplace_bitwise_op_with_arbi_like_view(
+                        y.as_arbi_like_view(),
+                        op,
+                    );
+                    assert_eq!(t, expected, "{:?} {} {}", op, x, y);
                 }
             }
         }
