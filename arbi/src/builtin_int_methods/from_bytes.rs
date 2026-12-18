@@ -264,33 +264,6 @@ impl Arbi {
             Self::from_le_bytes(bytes)
         }
     }
-
-    /// Deprecated name for [`Arbi::from_le_bytes()`].
-    #[deprecated(
-        since = "0.10.0",
-        note = "use `from_le_bytes()`, which now has these semantics"
-    )]
-    pub fn from_le_bytes_signed(bytes: &[u8]) -> Self {
-        Self::from_le_bytes(bytes)
-    }
-
-    /// Deprecated name for [`Arbi::from_be_bytes()`].
-    #[deprecated(
-        since = "0.10.0",
-        note = "use `from_be_bytes()`, which now has these semantics"
-    )]
-    pub fn from_be_bytes_signed(bytes: &[u8]) -> Self {
-        Self::from_be_bytes(bytes)
-    }
-
-    /// Deprecated name for [`Arbi::from_ne_bytes()`].
-    #[deprecated(
-        since = "0.10.0",
-        note = "use `from_ne_bytes()`, which now has these semantics"
-    )]
-    pub fn from_ne_bytes_signed(bytes: &[u8]) -> Self {
-        Self::from_ne_bytes(bytes)
-    }
 }
 
 #[cfg(test)]
@@ -457,25 +430,6 @@ mod tests {
                 arbi_value, expected_value,
                 "Test failed for bytes: {:?}, arbi: {}",
                 bytes, arbi_value
-            );
-        }
-    }
-
-    #[test]
-    #[allow(deprecated)]
-    fn deprecated_names() {
-        for bytes in [&[][..], &[0x70], &[0x90], &[0x70, 0xff], &[0x00, 0x80]] {
-            assert_eq!(
-                Arbi::from_le_bytes_signed(bytes),
-                Arbi::from_le_bytes(bytes)
-            );
-            assert_eq!(
-                Arbi::from_be_bytes_signed(bytes),
-                Arbi::from_be_bytes(bytes)
-            );
-            assert_eq!(
-                Arbi::from_ne_bytes_signed(bytes),
-                Arbi::from_ne_bytes(bytes)
             );
         }
     }
