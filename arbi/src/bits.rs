@@ -358,6 +358,24 @@ mod tests {
         v
     }
 
+    #[test]
+    fn clear_bit_negative_carries_through_full_digit() {
+        let bits = Digit::BITS as BitCount;
+        // |x| has the digits [2^(bits - 1), Digit::MAX, 1], so that adding
+        // 2^(bits - 1) carries through the all ones second digit.
+        let magnitude = Arbi::from_slice(
+            &[(1 as Digit) << (Digit::BITS - 1), Digit::MAX, 1],
+            false,
+        );
+        let mut x = -&magnitude;
+        assert!(x.test_bit(bits - 1));
+        x.clear_bit(bits - 1);
+        assert!(!x.test_bit(bits - 1));
+        // Clearing bit f of -|x| gives -(|x| + 2^f)
+        assert_eq!(x, -(magnitude + (Arbi::one() << (bits - 1))));
+        assert_eq!(x, -(Arbi::one() << (2 * bits + 1)));
+    }
+
     #[cfg(test)]
     mod random {
         use super::*;

@@ -871,4 +871,70 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn signed_digit_into_empty_vector_of_negative_sign() {
+        // An empty magnitude flagged negative is still zero
+        for b in [0, 1, Digit::MAX] {
+            for b_neg in [false, true] {
+                let mut vec: Vec<Digit> = Vec::new();
+                let neg = s_iadd_signed_digit_vec(&mut vec, true, b, b_neg);
+                let expected: &[Digit] = if b == 0 { &[] } else { &[b] };
+                assert_eq!(vec.as_slice(), expected);
+                assert_eq!(neg, b_neg && b != 0);
+            }
+        }
+    }
+
+    #[test]
+    fn digit_into_empty_slice() {
+        for b in [0, 1, Digit::MAX] {
+            assert!(!s_iadd_digit(&mut [], b));
+            assert!(!s_isub_digit(&mut [], b));
+        }
+    }
+
+    #[test]
+    fn aligned_with_carry_or_borrow_in() {
+        const MAX: Digit = Digit::MAX;
+        let operands: [(&[Digit], &[Digit]); 7] = [
+            (&[0], &[0]),
+            (&[MAX], &[0]),
+            (&[MAX], &[MAX]),
+            (&[5, 7], &[9, 2]),
+            (&[MAX, MAX], &[0, 0]),
+            (&[MAX, MAX, MAX], &[MAX, MAX, MAX]),
+            (&[1, 0, MAX - 1], &[MAX, MAX, 1]),
+        ];
+        for (a, b) in operands {
+            for (a, b) in [(a, b), (b, a)] {
+                for c_in in [0, 1] {
+                    // Digit by digit, in double digits
+                    let mut sum = alloc::vec![0; a.len()];
+                    let mut diff = alloc::vec![0; a.len()];
+                    let (mut carry, mut borrow) = (c_in, c_in);
+                    for i in 0..a.len() {
+                        let t = a[i] as DDigit + b[i] as DDigit + carry;
+                        sum[i] = t as Digit;
+                        carry = t >> Digit::BITS;
+                        let t = (a[i] as DDigit)
+                            .wrapping_sub(b[i] as DDigit)
+                            .wrapping_sub(borrow);
+                        diff[i] = t as Digit;
+                        borrow = (t >> Digit::BITS) & 1;
+                    }
+
+                    let mut r = alloc::vec![0; a.len()];
+                    let carry_out =
+                        s_add_aligned_carry(&mut r, a, b, c_in as Digit);
+                    assert_eq!((r, carry_out as DDigit), (sum, carry));
+
+                    let mut r = alloc::vec![0; a.len()];
+                    let borrow_out =
+                        s_sub_aligned_borrow(&mut r, a, b, c_in as Digit);
+                    assert_eq!((r, borrow_out as DDigit), (diff, borrow));
+                }
+            }
+        }
+    }
 }

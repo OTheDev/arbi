@@ -939,4 +939,71 @@ pub(crate) mod tests {
             assert!(Arbi::from_str_base(&expected, b).unwrap() == a);
         }
     }
+
+    #[test]
+    fn pow2_aligned_from_least_significant_digit() {
+        let (mut rng, _) = get_seedable_rng();
+        let die = get_uniform_die(i128::MIN, i128::MAX);
+        let mut values = alloc::vec![
+            1,
+            -1,
+            Digit::MAX as i128,
+            -(Digit::MAX as i128),
+            Digit::MAX as i128 + 1,
+            DDigit::MAX as i128,
+            i128::MAX,
+            i128::MIN
+        ];
+        for _ in 0..1000 {
+            values.push(die.sample(&mut rng));
+        }
+        for value in values {
+            if value == 0 {
+                continue;
+            }
+            let a = Arbi::from(value);
+            for (base, base_digit_bits) in [(2u8, 1), (4, 2), (16, 4)] {
+                let mut bytes = Vec::new();
+                a.process_digits_base_pow2_aligned(
+                    &mut bytes,
+                    base_digit_bits,
+                    (1 << base_digit_bits) - 1,
+                    BASE_DIGITS_LOWER_BYTES,
+                    false,
+                );
+                assert_eq!(
+                    String::from_utf8(bytes).unwrap(),
+                    value.to_string_base(Base::new(base).unwrap())
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn uppercase_digits() {
+        // 35 * 36 + 10
+        let a = Arbi::from(1270);
+        let b36 = Base::new(36).unwrap();
+        assert_eq!(a.to_string_base_(b36, false), "ZA");
+        assert_eq!(a.to_string_base_(b36, true), "za");
+        assert_eq!((-a).to_string_base_(b36, false), "-ZA");
+        assert_eq!(Arbi::zero().to_string_base_(b36, false), "0");
+
+        for value in [i128::MIN, -1, 1, DDigit::MAX as i128, i128::MAX] {
+            let a = Arbi::from(value);
+            for base in (3u8..=36).filter(|b| !b.is_power_of_two()) {
+                let base = Base::new(base).unwrap();
+                assert_eq!(
+                    a.to_string_base_(base, false),
+                    value.to_string_base(base).to_ascii_uppercase()
+                );
+            }
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "`radix` is not an integer in [2, 36]")]
+    fn to_string_radix_panics_on_invalid_radix() {
+        Arbi::from(123).to_string_radix(37);
+    }
 }

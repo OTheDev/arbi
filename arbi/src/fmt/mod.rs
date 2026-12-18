@@ -56,8 +56,9 @@ impl Arbi {
 #[cfg(test)]
 mod tests {
     use crate::util::test::{get_seedable_rng, get_uniform_die, Distribution};
-    use crate::{Arbi, DDigit, Digit};
+    use crate::{Arbi, Base, DDigit, Digit};
     use alloc::format;
+    use core::fmt;
 
     #[test]
     fn pow2_bases_match_primitive_integers() {
@@ -120,6 +121,95 @@ mod tests {
                     "{:3x}"
                 );
             }
+        }
+    }
+
+    /// Formats with `Arbi::fmt_base()` in a base that `core::fmt` has no trait
+    /// for.
+    struct InBase<'a>(&'a Arbi, u8, bool);
+
+    impl fmt::Display for InBase<'_> {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            self.0.fmt_base(f, Base::new(self.1).unwrap(), "0?", self.2)
+        }
+    }
+
+    #[test]
+    fn pow2_bases_without_a_core_fmt_trait() {
+        // 228 = 0b11_10_01_00
+        let a = Arbi::from(228);
+        assert_eq!(format!("{}", InBase(&a, 4, true)), "3210");
+        assert_eq!(format!("{:#}", InBase(&a, 4, false)), "0?3210");
+        assert_eq!(format!("{:#9}", InBase(&a, 4, true)), "   0?3210");
+        assert_eq!(format!("{:#09}", InBase(&a, 4, true)), "0?0003210");
+        assert_eq!(format!("{:+}", InBase(&a, 4, true)), "+3210");
+        assert_eq!(format!("{:7}", InBase(&-&a, 4, true)), "  -3210");
+        assert_eq!(format!("{:#}", InBase(&-&a, 4, true)), "-0?3210");
+
+        // 31 * 32 + 10
+        let b = Arbi::from(1002);
+        assert_eq!(format!("{}", InBase(&b, 32, true)), "va");
+        assert_eq!(format!("{}", InBase(&b, 32, false)), "VA");
+        assert_eq!(format!("{}", InBase(&-&b, 32, false)), "-VA");
+
+        assert_eq!(format!("{}", InBase(&Arbi::zero(), 4, true)), "0");
+        assert_eq!(format!("{}", InBase(&Arbi::zero(), 32, true)), "0");
+        assert_eq!(
+            format!("{}", InBase(&Arbi::from(DDigit::MAX), 4, true)),
+            "3".repeat(Digit::BITS as usize)
+        );
+    }
+
+    #[test]
+    fn pow2_bases_with_more_than_two_digits() {
+        let (mut rng, _) = get_seedable_rng();
+        let die_dd = get_uniform_die(1, DDigit::MAX);
+
+        // A multiple of 4 and 3, so that the shift appends whole base digits
+        // in every base, and large enough for the value to exceed two digits.
+        const SHIFT: u32 = 132;
+        const _: () = assert!(SHIFT >= 2 * Digit::BITS);
+
+        macro_rules! check {
+            ($a:expr, $v:expr, $zeros:expr, $(($spec:literal, $prefix:literal)),*) => {
+                $(
+                    let digits = format!(concat!("{:", $spec), $v) + &"0".repeat($zeros);
+                    assert_eq!(
+                        format!(concat!("{:#", $spec), $a),
+                        format!(concat!($prefix, "{}"), digits)
+                    );
+                    assert_eq!(
+                        format!(concat!("{:#", $spec), -&$a),
+                        format!(concat!("-", $prefix, "{}"), digits)
+                    );
+                    assert_eq!(format!(concat!("{:", $spec), $a), digits);
+                    assert_eq!(
+                        format!(concat!("{:+", $spec), $a),
+                        format!("+{}", digits)
+                    );
+                    assert_eq!(
+                        format!(concat!("{:>200", $spec), $a),
+                        format!("{:>200}", digits)
+                    );
+                    assert_eq!(
+                        format!(concat!("{:0200", $spec), -&$a),
+                        format!("-{:0>199}", digits)
+                    );
+                )*
+            };
+        }
+
+        for i in 0..2000 {
+            let v: DDigit = match i {
+                0 => 1,
+                1 => DDigit::MAX,
+                _ => die_dd.sample(&mut rng),
+            };
+            let a = Arbi::from(v) << SHIFT;
+            assert!(a.size() > 2);
+            check!(a, v, SHIFT as usize / 4, ("x}", "0x"), ("X}", "0x"));
+            check!(a, v, SHIFT as usize / 3, ("o}", "0o"));
+            check!(a, v, SHIFT as usize, ("b}", "0b"));
         }
     }
 }

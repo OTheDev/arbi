@@ -195,3 +195,24 @@ pub const HEX: Base = Base(16);
 
 /// Base 36. Hexatrigesimal.
 pub const B36: Base = Base(36);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alloc::format;
+
+    #[test]
+    fn base_error_display() {
+        for invalid in [0u8, 1, 37, u8::MAX] {
+            let error = Base::new(invalid).unwrap_err();
+            assert_eq!(
+                format!("{}", error),
+                "Base must be in the range [2, 36]"
+            );
+        }
+        assert_eq!(
+            format!("{}", BaseError::InvalidBase),
+            "Base must be in the range [2, 36]"
+        );
+    }
+}

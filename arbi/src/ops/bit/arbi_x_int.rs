@@ -276,3 +276,99 @@ impl BitXor<&Arbi> for &$int {
 /* impl_bit_with_int_ref! */
 
 for_all_ints!(impl_bit_with_int_ref);
+
+#[cfg(test)]
+mod tests {
+    use crate::macros::for_all_ints;
+    use crate::Arbi;
+
+    const VALUES: [i128; 10] = [
+        0,
+        1,
+        -1,
+        i64::MAX as i128,
+        i64::MIN as i128,
+        u64::MAX as i128 + 1,
+        0x1234_5678_9abc_def0_0fed_cba9_8765_4321,
+        -0x1234_5678_9abc_def0_0fed_cba9_8765_4321,
+        i128::MIN,
+        i128::MAX,
+    ];
+
+    macro_rules! test_bit_with_int {
+        ($($int:ty),*) => {
+            $(
+                for x in VALUES {
+                    for i in [
+                        <$int>::MIN,
+                        0,
+                        1,
+                        0x55,
+                        <$int>::MAX >> 1,
+                        <$int>::MAX,
+                    ] {
+                        // Sign extension
+                        let wide = match i128::try_from(i) {
+                            Ok(wide) => wide,
+                            Err(_) => continue,
+                        };
+                        let (and, ior, xor) = (x & wide, x | wide, x ^ wide);
+                        let a = Arbi::from(x);
+                        let (ra, ri) = (&a, &i);
+
+                        // By value
+                        assert_eq!(a.clone() & i, and);
+                        assert_eq!(a.clone() | i, ior);
+                        assert_eq!(a.clone() ^ i, xor);
+                        assert_eq!(i & a.clone(), and);
+                        assert_eq!(i | a.clone(), ior);
+                        assert_eq!(i ^ a.clone(), xor);
+                        assert_eq!(ra & i, and);
+                        assert_eq!(ra | i, ior);
+                        assert_eq!(ra ^ i, xor);
+                        assert_eq!(i & ra, and);
+                        assert_eq!(i | ra, ior);
+                        assert_eq!(i ^ ra, xor);
+                        let mut b = a.clone();
+                        b &= i;
+                        assert_eq!(b, and);
+                        let mut b = a.clone();
+                        b |= i;
+                        assert_eq!(b, ior);
+                        let mut b = a.clone();
+                        b ^= i;
+                        assert_eq!(b, xor);
+
+                        // By reference
+                        assert_eq!(a.clone() & ri, and);
+                        assert_eq!(a.clone() | ri, ior);
+                        assert_eq!(a.clone() ^ ri, xor);
+                        assert_eq!(ri & a.clone(), and);
+                        assert_eq!(ri | a.clone(), ior);
+                        assert_eq!(ri ^ a.clone(), xor);
+                        assert_eq!(ra & ri, and);
+                        assert_eq!(ra | ri, ior);
+                        assert_eq!(ra ^ ri, xor);
+                        assert_eq!(ri & ra, and);
+                        assert_eq!(ri | ra, ior);
+                        assert_eq!(ri ^ ra, xor);
+                        let mut b = a.clone();
+                        b &= ri;
+                        assert_eq!(b, and);
+                        let mut b = a.clone();
+                        b |= ri;
+                        assert_eq!(b, ior);
+                        let mut b = a.clone();
+                        b ^= ri;
+                        assert_eq!(b, xor);
+                    }
+                }
+            )*
+        };
+    }
+
+    #[test]
+    fn bit_with_ints_and_int_references() {
+        for_all_ints!(test_bit_with_int);
+    }
+}

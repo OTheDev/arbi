@@ -251,4 +251,26 @@ mod tests {
             test_doub(random_double, int_val as f64);
         }
     }
+
+    #[test]
+    fn assign_from_reference() {
+        let mut x = Arbi::from(-7);
+        for (value, expected) in [
+            (0.0, 0_i128),
+            (-0.99, 0),
+            (-123456.75, -123456),
+            (9007199254740992.0, 1 << 53),
+            (-1.0e20, -100000000000000000000),
+            (
+                (1u128 << 100) as f64 + (1u64 << 60) as f64,
+                (1 << 100) + (1 << 60),
+            ),
+        ] {
+            x.assign(&value);
+            assert_eq!(x, expected);
+        }
+        x.assign(&f64::MAX);
+        assert_eq!(x, f64::MAX);
+        assert_eq!(x.size_bits(), 1024);
+    }
 }

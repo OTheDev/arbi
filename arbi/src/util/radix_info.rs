@@ -28,20 +28,15 @@ impl Arbi {
 
         ceil( (log(2) / log(base)) * 2^(Digit::BITS) )
 
-    SCALED_LOG2_DIV_LOG_64 (not used):
-
-        ceil( (log(2) / log(base)) * 2^(64) )
-
-    All platforms currently use 32 as Digit::BITS, but in the future, we may
-    choose to use 64 for some platforms, in which case the values in the latter
-    array will be used.
+    There is one array for 32-bit digits and one for 64-bit digits, and the
+    one for the target's Digit::BITS is compiled.
 
     The values in both arrays were precomputed via a Python script using
     Python `decimal.Decimal` objects. See scripts/size_in_radix.py.
 
-    Technically, the results in the former array can be accurately computed
+    Technically, the results in the 32-bit array can be accurately computed
     simply using f64s. However, f64s won't give us accurate values for the
-    latter array, due to precision issues. More complicated methods with the
+    64-bit array, due to precision issues. More complicated methods with the
     help of u128s can be used for the former, but higher width integers (like
     Arbi integers) would be needed for the latter.
     */
@@ -428,6 +423,65 @@ mod tests_size_base_with_size_bits {
                     estimated,
                     actual,
                     base
+                );
+            }
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "base must be in (2, 36]")]
+    fn size_base_with_size_bits_rejects_base_two() {
+        Arbi::size_base_with_size_bits_maybe_over_by_one(2, 1);
+    }
+
+    #[test]
+    #[should_panic(expected = "base must be in (2, 36]")]
+    fn size_base_with_size_bits_rejects_base_above_36() {
+        Arbi::size_base_with_size_bits_maybe_over_by_one(37, 1);
+    }
+
+    #[test]
+    #[should_panic(expected = "base must be in [2, 36]")]
+    fn size_with_size_base_rejects_base_one() {
+        Arbi::size_with_size_base_maybe_over_by_one(1, 1);
+    }
+
+    #[test]
+    #[should_panic(expected = "base must be in [2, 36]")]
+    fn size_with_size_base_rejects_base_above_36() {
+        Arbi::size_with_size_base_maybe_over_by_one(37, 1);
+    }
+
+    /// Bit counts so large that the scaled product does not fit in a
+    /// `BitCount`.
+    #[test]
+    fn size_base_with_huge_size_bits() {
+        let two_pow_127: BitCount = 1 << 127;
+        // log_{4}(2) and log_{16}(2) are exactly 1/2 and 1/4.
+        for (base, shift) in [(4, 1), (16, 2)] {
+            for size_bits in [two_pow_127, two_pow_127 + 12, BitCount::MAX - 3]
+            {
+                assert_eq!(
+                    Arbi::size_base_with_size_bits_maybe_over_by_one(
+                        base, size_bits
+                    ),
+                    (size_bits >> shift) + 1
+                );
+            }
+        }
+        // floor(size_bits * multiplicand / 2^(Digit::BITS)) + 1
+        for base in 3..=36 {
+            let multiplicand = Arbi::SCALED_LOG2_DIV_LOG[base as usize];
+            for size_bits in [two_pow_127, BitCount::MAX] {
+                let expected = ((Arbi::from(size_bits)
+                    * Arbi::from(multiplicand))
+                    >> Digit::BITS)
+                    + 1;
+                assert_eq!(
+                    Arbi::size_base_with_size_bits_maybe_over_by_one(
+                        base, size_bits
+                    ),
+                    expected
                 );
             }
         }

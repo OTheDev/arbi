@@ -708,4 +708,32 @@ mod test_arithmetic_rshift {
     fn test_negative_shift_of_reference_panics() {
         let _ = &Arbi::one() >> -1;
     }
+
+    #[test]
+    fn test_shr_by_reference_to_shift_amount() {
+        macro_rules! check {
+            ($($t:ty),*) => {$(
+                for (value, shift) in [
+                    (0_i128, 5_u8),
+                    (1, 77),
+                    (-1, 77),
+                    (0x1234_5678_9abc, 77),
+                    (-0x1234_5678_9abc, 77),
+                    (i128::MAX / 3, 0),
+                    (i128::MIN / 3, 1),
+                    (i128::MIN, 101),
+                ] {
+                    let expected = value >> shift;
+                    let shift = shift as $t;
+                    let a = Arbi::from(value);
+                    assert_eq!(&a >> &shift, expected);
+                    assert_eq!(a.clone() >> &shift, expected);
+                    let mut b = a.clone();
+                    b >>= &shift;
+                    assert_eq!(b, expected);
+                }
+            )*};
+        }
+        check!(i8, u8, i16, u16, i32, u32, i64, u64, i128, u128, isize, usize);
+    }
 }

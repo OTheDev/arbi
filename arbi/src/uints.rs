@@ -369,4 +369,62 @@ mod test_other {
         test_binop_overflow_(BinOp::Sub);
         test_binop_overflow_(BinOp::Mul);
     }
+
+    #[test]
+    #[should_panic(expected = "ilog2_(): value must be positive: 0")]
+    fn test_ilog2_of_zero_panics() {
+        u32::ilog2_(0);
+    }
+
+    #[test]
+    #[should_panic(expected = "must be positive and base (10) >= 2")]
+    fn test_ilog_of_zero_panics() {
+        u64::ilog_(0, 10);
+    }
+
+    #[test]
+    #[should_panic(expected = "must be positive and base (1) >= 2")]
+    fn test_ilog_with_base_one_panics() {
+        u64::ilog_(5, 1);
+    }
+
+    #[test]
+    fn test_ilog() {
+        assert_eq!(u8::ilog2_(1), 0);
+        assert_eq!(u8::ilog2_(u8::MAX), 7);
+        assert_eq!(u128::ilog2_(1 << 100), 100);
+        assert_eq!(u64::ilog_(35, 6), 1);
+        assert_eq!(u64::ilog_(36, 6), 2);
+        assert_eq!(u32::ilog10_(999), 2);
+        assert_eq!(u32::ilog10_(1000), 3);
+    }
+
+    #[test]
+    fn test_has_double_exact_other_widths() {
+        // Every value of a type narrower than 53 bits is exact
+        assert!(u8::has_double_exact(u8::MAX));
+        assert!(u16::has_double_exact(u16::MAX));
+        assert!(u32::has_double_exact(0));
+        assert!(u32::has_double_exact(u32::MAX));
+        assert!(u128::has_double_exact(1 << 53));
+        assert!(!u128::has_double_exact((1 << 53) + 1));
+        assert!(!u128::has_double_exact(u128::MAX));
+    }
+
+    #[test]
+    fn test_div_ceil_of_zero_and_free_functions() {
+        assert_eq!(u32::div_ceil_(0, 5), 0);
+        for (x, y, expected) in [(0, 3, 0), (1, 3, 1), (6, 3, 2), (7, 3, 3)] {
+            assert_eq!(div_ceil_usize(x, y), expected);
+            assert_eq!(
+                div_ceil_bitcount(x as BitCount, y as BitCount),
+                expected as BitCount
+            );
+        }
+        assert_eq!(div_ceil_usize(usize::MAX, usize::MAX), 1);
+        assert_eq!(
+            div_ceil_bitcount(BitCount::MAX, 2),
+            (BitCount::MAX / 2) + 1
+        );
+    }
 }

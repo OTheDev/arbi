@@ -1049,6 +1049,135 @@ mod tests {
         }
     }
 
+    /// Euclid's algorithm on the magnitudes, by repeated division.
+    fn gcd_euclid_reference(a: &Arbi, b: &Arbi) -> Arbi {
+        let (mut a, mut b) = (a.abs_ref(), b.abs_ref());
+        while !b.is_zero() {
+            let r = &a % &b;
+            a = core::mem::replace(&mut b, r);
+        }
+        a
+    }
+
+    #[test]
+    fn binary_optimized_with_zero_and_equal_operands() {
+        let bits = Digit::BITS as usize;
+        let zero = Arbi::zero();
+        let a = -random_arbi(4 * bits);
+        assert_eq!(zero.gcd_ref_b_optimized(&zero), 0);
+        assert_eq!(zero.gcd_ref_b_optimized(&a), a.abs_ref());
+        assert_eq!(a.gcd_ref_b_optimized(&zero), a.abs_ref());
+        assert_eq!(a.gcd_ref_b_optimized(&a), a.abs_ref());
+        // Odd parts become equal while still having more than two digits
+        let odd = random_arbi(4 * bits) | Arbi::one();
+        let (x, y) = (&odd << 9_u32, -(&odd << 70_u32));
+        assert_eq!(x.gcd_ref_b_optimized(&y), &odd << 9_u32);
+        assert_eq!(x.gcd_ref_b_optimized(&y), gcd_euclid_reference(&x, &y));
+    }
+
+    /// `gcd_lehmer()` without the exchange `gcd_ref_l()` does first.
+    #[test]
+    fn lehmer_with_first_operand_less_than_second() {
+        let (mut rng, _) = get_seedable_rng();
+        let bits = Digit::BITS as usize;
+        for u_digits in 0..=6_usize {
+            for v_digits in 3..=7_usize {
+                for _ in 0..40 {
+                    let g = random_arbi(rng.gen_range(0..=2 * bits));
+                    let u =
+                        random_arbi(rng.gen_range(0..=u_digits * bits)) * &g;
+                    let v =
+                        random_arbi(rng.gen_range(1..=v_digits * bits)) * &g;
+                    let (u, v) = if u <= v { (u, v) } else { (v, u) };
+
+                    let expected = gcd_euclid_reference(&u, &v);
+                    let (mut x, mut y) = (u.clone(), v.clone());
+                    let d = Arbi::gcd_lehmer(&mut x, &mut y);
+                    assert_eq!(d, expected, "gcd({}, {})", u, v);
+                    assert_eq!(d, u.gcd_ref(&v));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn invert_with_cofactors_giving_remainders_of_opposite_signs() {
+        let cases: [(u32, u128, u128); 2] = [
+            (
+                64,
+                0xff83eb6c0aa008a9e34849e450826487,
+                0x18d0336864ff029234884ad5e6200e17,
+            ),
+            (32, 0xcdfc31d1d1b9c665, 0x66ffe2947ea9e332),
+        ];
+        for (digit_bits, n_leading, b_leading) in cases {
+            // Three digits (of `digit_bits` bits) each, the least significant
+            // digit of N zero, that of b all ones.
+            let n: Arbi = Arbi::from(n_leading) << digit_bits;
+            let b: Arbi = (Arbi::from(b_leading) << digit_bits)
+                + ((1_u128 << digit_bits) - 1);
+            assert!(b < n);
+
+            if Digit::BITS == digit_bits {
+                let cofactors = half_bezout(
+                    leading_double_digit(&n.vec, 3, 0),
+                    leading_double_digit(&b.vec, 3, 0),
+                )
+                .unwrap();
+                let (mut x, mut y) = (Vec::new(), Vec::new());
+                let (x_negated, y_negated) = linear_combinations(
+                    &mut x, &mut y, &n.vec, &b.vec, &cofactors,
+                );
+                assert_ne!(x_negated, y_negated);
+            }
+
+            let d = gcd_euclid_reference(&n, &b);
+            assert_eq!(n.gcd_ref(&b), d);
+            match Arbi::invert_double_digit(b.clone(), &n) {
+                Some(inverse) => {
+                    assert_eq!(d, 1);
+                    assert!(inverse > 0 && inverse < n);
+                    assert_eq!((inverse * &b) % &n, 1);
+                }
+                None => assert_ne!(d, 1),
+            }
+            // (b + 1) / 2^digit_bits and N / 2^digit_bits have two digits
+            let c: Arbi = &b + 1;
+            assert_eq!(c.gcd_ref(&n), gcd_euclid_reference(&c, &n));
+        }
+    }
+
+    #[test]
+    fn leading_digits() {
+        let (mut rng, _) = get_seedable_rng();
+        let bits = Digit::BITS as usize;
+        for _ in 0..2000 {
+            let x = random_arbi(rng.gen_range(1..=6 * bits));
+            if x.is_zero() {
+                continue;
+            }
+            let n = x.size();
+            let digit = |i: usize| Arbi::from(x.vec[i]);
+            // k digits are below the two leading digits kept
+            assert_eq!(Arbi::get_leading_digits(&x.vec, n + 1), 0);
+            assert_eq!(Arbi::get_leading_digits(&x.vec, n), 0);
+            assert_eq!(Arbi::get_leading_digits(&x.vec, n - 1), digit(n - 1));
+            if n >= 2 {
+                assert_eq!(
+                    Arbi::get_leading_digits(&x.vec, n - 2),
+                    (digit(n - 1) << Digit::BITS) + digit(n - 2)
+                );
+            }
+            if n >= 3 {
+                // More digits than asked for... the 2 * Digit::BITS leading bs
+                let leading = Arbi::get_leading_digits(&x.vec, n - 3);
+                let shift = x.size_bits() - 2 * Digit::BITS as crate::BitCount;
+                assert_eq!(leading, &x >> shift);
+                assert_eq!(Arbi::get_leading_digits(&x.vec, 0), &x >> shift);
+            }
+        }
+    }
+
     #[test]
     fn multi_digit() {
         use crate::util::test::{random_arbi, Rng};
@@ -1078,6 +1207,8 @@ mod tests {
                         assert_eq!(d, b.gcd_ref(&a));
                         assert_eq!(d, a.gcd_ref_l(&b), "gcd({}, {})", a, b);
                         assert_eq!(d, a.gcd_ref_b(&b), "gcd({}, {})", a, b);
+                        assert_eq!(d, a.gcd_ref_b_optimized(&b));
+                        assert_eq!(d, gcd_euclid_reference(&a, &b));
                         assert!(!d.is_negative());
                         if a.is_zero() && b.is_zero() {
                             assert!(d.is_zero());

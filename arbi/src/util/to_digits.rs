@@ -103,4 +103,51 @@ mod tests {
         let c = [0, 0, 0];
         assert_eq!(length_digits(&c), 0)
     }
+
+    #[test]
+    fn to_digits_matches_magnitude() {
+        use super::ToDigits;
+
+        macro_rules! check {
+            ($($value:expr),*) => {
+                $(
+                    let value = $value;
+                    let digits = value.to_digits().unwrap();
+                    let mut magnitude: u128 = 0;
+                    for digit in digits.iter().rev() {
+                        magnitude = (magnitude << Digit::BITS)
+                            | *digit as u128;
+                    }
+                    #[allow(unused_comparisons)]
+                    let negative = value < 0;
+                    let expected = if negative {
+                        (value as u128).wrapping_neg()
+                    } else {
+                        value as u128
+                    };
+                    assert_eq!(magnitude, expected);
+                )*
+            };
+        }
+        check!(
+            1u8,
+            i8::MIN,
+            u32::MAX,
+            i32::MIN,
+            u64::MAX,
+            i64::MIN,
+            u128::MAX,
+            i128::MIN,
+            i128::MAX,
+            1u128 << Digit::BITS,
+            1u128,
+            -1i128,
+            usize::MAX,
+            isize::MIN
+        );
+
+        assert!(0u8.to_digits().is_none());
+        assert!(0i128.to_digits().is_none());
+        assert!(0usize.to_digits().is_none());
+    }
 }

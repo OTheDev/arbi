@@ -79,3 +79,33 @@ impl Arbi {
         ret
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::{Arbi, DDigit, Digit};
+
+    #[test]
+    fn operands_of_different_sizes() {
+        let two_digits = (Digit::MAX as DDigit + 1) as i128;
+        let values = [
+            0,
+            3,
+            -3,
+            two_digits,
+            -two_digits,
+            two_digits + 5,
+            i128::MIN / 2,
+        ];
+        for a in values {
+            for b in values {
+                let expected = a.abs_diff(b);
+                let (x, y) = (Arbi::from(a), Arbi::from(b));
+                assert_eq!(x.abs_diff_ref(&y), expected);
+                assert_eq!(x.clone().abs_diff(y.clone()), expected);
+                let mut z = x;
+                z.abs_diff_mut(&y);
+                assert_eq!(z, expected);
+            }
+        }
+    }
+}

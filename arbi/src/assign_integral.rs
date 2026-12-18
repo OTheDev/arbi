@@ -88,6 +88,23 @@ mod tests {
     use super::*;
     use crate::DDigit;
 
+    #[test]
+    fn test_assign_from_reference() {
+        macro_rules! check {
+            ($($t:ty),*) => {
+                $(
+                    let mut arbi = Arbi::from(-7);
+                    for value in [<$t>::MIN, <$t>::MAX, 0, 1, <$t>::MAX / 3] {
+                        arbi.assign(&value);
+                        assert_eq!(arbi, value);
+                        assert_eq!(arbi, Arbi::from(value));
+                    }
+                )*
+            };
+        }
+        check!(i8, i16, i32, i64, i128, isize, u8, u16, u32, u64, u128, usize);
+    }
+
     #[cfg(not(target_pointer_width = "64"))]
     use crate::QDigit;
 

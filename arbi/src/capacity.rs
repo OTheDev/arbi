@@ -152,3 +152,31 @@ impl Arbi {
         Arbi::from_parts(Digits::with_capacity(cap as usize), false)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::{Arbi, BitCount, Digit};
+
+    #[test]
+    fn capacity_bits_is_capacity_in_digits_times_digit_bits() {
+        let bits = Digit::BITS as BitCount;
+        let zero = Arbi::zero();
+        assert!(zero.capacity() >= 1);
+        assert_eq!(zero.capacity_bits(), zero.capacity() as BitCount * bits);
+
+        let a = Arbi::with_capacity_bits(9 * bits + 1);
+        assert_eq!(a, 0);
+        assert_eq!(a.capacity(), 10);
+        assert_eq!(a.capacity_bits(), 10 * bits);
+
+        let b = Arbi::with_capacity(33);
+        assert_eq!(b.capacity_bits(), b.capacity() as BitCount * bits);
+        assert!(b.capacity_bits() >= 33 * bits);
+    }
+
+    #[test]
+    #[should_panic = "New capacity exceeds `isize::MAX` bytes"]
+    fn with_capacity_bits_above_max_bits_panics() {
+        let _ = Arbi::with_capacity_bits(Arbi::MAX_BITS + 1);
+    }
+}

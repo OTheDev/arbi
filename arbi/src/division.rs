@@ -1406,6 +1406,58 @@ impl<'a> RemAssign<&'a Arbi> for Arbi {
 mod tests {
     use super::*;
 
+    /// The division algorithms that `ddivide()` does not (or does not
+    /// directly) use, against `divrem()` and n = q d + r, 0 <= r < d.
+    #[test]
+    fn alternative_division_algorithms() {
+        use crate::util::test::random_arbi;
+
+        let bits = Digit::BITS as usize;
+        let sizes = [
+            1,
+            bits,
+            bits + 1,
+            2 * bits,
+            2 * bits + 1,
+            3 * bits + 7,
+            5 * bits,
+        ];
+        for &size_u in &sizes {
+            for &size_v in &sizes {
+                for _ in 0..4 {
+                    let (u, v) = (random_arbi(size_u), random_arbi(size_v));
+                    if v.is_zero() {
+                        continue;
+                    }
+                    let (expected_q, expected_r) = u.divrem(&v);
+                    assert_eq!(&expected_q * &v + &expected_r, u);
+                    assert!(expected_r >= 0 && expected_r < v);
+
+                    let (mut q, mut r) = (Arbi::zero(), Arbi::zero());
+                    Arbi::div_algo_binary(&mut q, &mut r, &u, &v);
+                    assert_eq!((&q, &r), (&expected_q, &expected_r));
+
+                    if v.size() == 1 && !u.is_zero() {
+                        let (mut q, mut r) = (Arbi::zero(), Arbi::zero());
+                        q.vec.resize(u.size(), 0);
+                        Arbi::div_algo_single(&mut q, &mut r, &u, &v);
+                        assert_eq!((&q, &r), (&expected_q, &expected_r));
+
+                        let mut q = Arbi::zero();
+                        q.vec.resize(u.size(), 0);
+                        let rem = Arbi::div_algo_digit(&mut q, &u, v.vec[0]);
+                        assert_eq!(q, expected_q);
+                        assert_eq!(expected_r, rem);
+                    } else if u.size() >= v.size() {
+                        let (mut q, mut r) = (Arbi::zero(), Arbi::zero());
+                        Arbi::div_algo_knuth(&mut q, &mut r, &u, &v);
+                        assert_eq!((&q, &r), (&expected_q, &expected_r));
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn test_division_small() {
         let a = Arbi::from(10);

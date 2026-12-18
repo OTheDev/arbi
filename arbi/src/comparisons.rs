@@ -681,4 +681,56 @@ mod tests {
             test_binary_op_(op);
         }
     }
+
+    #[test]
+    fn partial_cmp_matches_primitive_integers() {
+        let values = [
+            SDDigit::MIN,
+            -(Digit::MAX as SDDigit) - 1,
+            -(Digit::MAX as SDDigit),
+            -1,
+            0,
+            1,
+            Digit::MAX as SDDigit,
+            Digit::MAX as SDDigit + 1,
+            SDDigit::MAX,
+        ];
+        for a in values {
+            for b in values {
+                assert_eq!(
+                    Arbi::from(a).partial_cmp(&Arbi::from(b)),
+                    a.partial_cmp(&b)
+                );
+            }
+        }
+
+        // More than two digits
+        let big: Arbi = Arbi::from(DDigit::MAX) + 1;
+        let neg_big = -big.clone();
+        assert_eq!(big.partial_cmp(&big), Some(Ordering::Equal));
+        assert_eq!(big.partial_cmp(&neg_big), Some(Ordering::Greater));
+        assert_eq!(neg_big.partial_cmp(&big), Some(Ordering::Less));
+        assert_eq!(
+            big.partial_cmp(&Arbi::from(DDigit::MAX)),
+            Some(Ordering::Greater)
+        );
+        assert_eq!(
+            neg_big.partial_cmp(&Arbi::from(SDDigit::MIN)),
+            Some(Ordering::Less)
+        );
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    #[should_panic(expected = "slice a not normalized")]
+    fn s_cmp_normalized_rejects_unnormalized_a() {
+        super::s_cmp_normalized(&[1, 0], &[1]);
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    #[should_panic(expected = "slice b not normalized")]
+    fn s_cmp_normalized_rejects_unnormalized_b() {
+        super::s_cmp_normalized(&[1], &[1, 0]);
+    }
 }

@@ -343,4 +343,79 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn cmp_abs_double_infinities_and_fractions() {
+        let five = Arbi::from(5);
+        // 2^(Digit::BITS) + 2^(Digit::BITS - 8)
+        let two_digits = Arbi::from(
+            ((1 as DDigit) << Digit::BITS) + (1 << (Digit::BITS - 8)),
+        );
+
+        for x in [Arbi::zero(), five.clone(), two_digits.clone()] {
+            assert_eq!(Arbi::cmp_abs_double(&x, MINF), Ordering::Greater);
+            assert_eq!(Arbi::cmp_abs_double(&x, INF), Ordering::Less);
+        }
+
+        // Same integer part, but the double has a nonzero fractional part
+        assert_eq!(Arbi::cmp_abs_double(&five, 5.5), Ordering::Less);
+        assert_eq!(Arbi::cmp_abs_double(&five, 5.0), Ordering::Equal);
+        assert_eq!(Arbi::cmp_abs_double(&five, 4.5), Ordering::Greater);
+        assert!(five < 5.5 && five != 5.5 && five > 4.5);
+        assert!(5.5 > five && 5.5 != five && 4.5 < five);
+        let neg_five = Arbi::from(-5);
+        assert!(neg_five > -5.5 && neg_five != -5.5 && neg_five < -4.5);
+        assert!(-5.5 < neg_five && -4.5 > neg_five);
+
+        let dbl =
+            ldexp(1.0, Digit::BITS as i32) + ldexp(1.0, Digit::BITS as i32 - 8);
+        assert_eq!(Arbi::cmp_abs_double(&two_digits, dbl), Ordering::Equal);
+        assert_eq!(
+            Arbi::cmp_abs_double(&(&two_digits + 1), dbl),
+            Ordering::Greater
+        );
+        assert_eq!(
+            Arbi::cmp_abs_double(&(&two_digits - 1), dbl),
+            Ordering::Less
+        );
+    }
+
+    #[test]
+    #[allow(clippy::op_ref)]
+    fn nan_is_unordered_and_unequal() {
+        let big: Arbi = Arbi::from(DDigit::MAX) + 1;
+        for a in [
+            Arbi::zero(),
+            Arbi::from(5),
+            Arbi::from(-5),
+            -big.clone(),
+            big,
+        ] {
+            assert!(a.ne(&NAN) && !a.eq(&NAN));
+            assert_eq!(a.partial_cmp(&NAN), None);
+
+            assert!(&a != NAN);
+            assert!(!<&Arbi as PartialEq<f64>>::eq(&&a, &NAN));
+            assert_eq!(
+                <&Arbi as PartialOrd<f64>>::partial_cmp(&&a, &NAN),
+                None
+            );
+
+            assert!(NAN.ne(&a) && !NAN.eq(&a));
+            assert_eq!(NAN.partial_cmp(&a), None);
+
+            // Not NaN
+            let expected = if a.is_negative() {
+                Ordering::Less
+            } else {
+                Ordering::Greater
+            };
+            assert_eq!(a.partial_cmp(&-0.5), Some(expected));
+            assert_eq!(
+                <&Arbi as PartialOrd<f64>>::partial_cmp(&&a, &-0.5),
+                Some(expected)
+            );
+            assert_eq!((-0.5).partial_cmp(&a), Some(expected.reverse()));
+        }
+    }
 }

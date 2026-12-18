@@ -231,4 +231,22 @@ mod tests {
             ))
         );
     }
+
+    #[test]
+    fn negative_with_low_digit_one() {
+        // -x = !(x - 1), so the trailing ones of -x are the trailing zeros of
+        // x - 1.
+        for zero_digits in 0..4_u32 {
+            for bit in [0, 1, Digit::BITS - 1] {
+                // x = 2^(shift) + 1, with the low digit 1 and `zero_digits`
+                // zero digits above it.
+                let shift = (zero_digits + 1) * Digit::BITS + bit;
+                let x: Arbi = (Arbi::one() << shift) + 1;
+                assert_eq!(
+                    x.negate_ref().trailing_ones(),
+                    Some(shift as BitCount)
+                );
+            }
+        }
+    }
 }
