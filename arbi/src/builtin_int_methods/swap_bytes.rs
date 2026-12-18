@@ -1,36 +1,49 @@
 use crate::{Arbi, DDigit, Digit};
 
-/* TODO IMPORTANT: bug */
-
 impl Arbi {
-    // # Examples
-    // ```
-    // use arbi::Arbi;
-    // let a = Arbi::from(0x12345678_u32);
-    // assert_eq!(a.swap_bytes(), 0x78563412);
-    // ```
-    /// Reverses the byte order of the absolute value of the integer.
+    /// Reverses the order of the bytes of the absolute value of the integer,
+    /// taken as [`Arbi::size()`] digits.
     ///
     /// The sign remains unchanged.
     ///
-    /// ## Complexity
+    /// # Complexity
     /// \\( O(n) \\)
+    #[deprecated(
+        since = "0.10.2",
+        note = "The result depends on the target's digit size. To change byte order, use the `to_*_bytes_magnitude()` and `from_*_bytes_magnitude()` methods"
+    )]
     pub fn swap_bytes(mut self) -> Self {
-        self.swap_bytes_mut();
+        self.swap_bytes_in_place();
         self
     }
 
-    // # Examples
-    // ```
-    // use arbi::Arbi;
-    // let mut a = Arbi::from(0x12345678_u32);
-    // a.swap_bytes_mut();
-    // assert_eq!(a, 0x78563412);
-    // ```
-    /// Reverses the byte order of the absolute value of the integer.
+    /// Reverses the order of the bytes of the absolute value of the integer,
+    /// taken as [`Arbi::size()`] digits.
     ///
     /// The sign remains unchanged.
+    #[deprecated(
+        since = "0.10.2",
+        note = "The result depends on the target's digit size. To change byte order, use the `to_*_bytes_magnitude()` and `from_*_bytes_magnitude()` methods"
+    )]
     pub fn swap_bytes_mut(&mut self) {
+        self.swap_bytes_in_place();
+    }
+
+    /// Reverses the order of the bytes of the absolute value of the integer,
+    /// taken as [`Arbi::size()`] digits.
+    ///
+    /// The sign remains unchanged.
+    #[deprecated(
+        since = "0.10.2",
+        note = "The result depends on the target's digit size. To change byte order, use the `to_*_bytes_magnitude()` and `from_*_bytes_magnitude()` methods"
+    )]
+    pub fn swap_bytes_ref(&self) -> Self {
+        let mut ret = self.clone();
+        ret.swap_bytes_in_place();
+        ret
+    }
+
+    fn swap_bytes_in_place(&mut self) {
         if let Some(value) = self.vec.as_inline() {
             // At most two digits, as one double digit
             let reversed = if self.vec.len() == 2 {
@@ -52,23 +65,10 @@ impl Arbi {
         }
         self.trim();
     }
-
-    // # Examples
-    // ```
-    // use arbi::Arbi;
-    // let a = Arbi::from(0x12345678_u32);
-    // assert_eq!(a.swap_bytes_ref(), 0x78563412);
-    // ```
-    /// Reverses the byte order of the absolute value of the integer.
-    ///
-    /// The sign remains unchanged.
-    pub fn swap_bytes_ref(&self) -> Self {
-        let ret = self.clone();
-        ret.swap_bytes()
-    }
 }
 
 #[cfg(test)]
+#[allow(deprecated)]
 mod tests {
     use crate::util::test::{get_seedable_rng, get_uniform_die, Distribution};
     use crate::Arbi;
