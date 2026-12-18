@@ -1,5 +1,6 @@
 mod abs;
 mod abs_diff;
+mod checked;
 mod count_ones;
 mod count_zeros;
 mod div_ceil;
