@@ -319,6 +319,26 @@ mod tests {
     use crate::{Arbi, DDigit, Digit, SDDigit};
     use core::cmp::Ordering;
 
+    #[test]
+    fn less_than_for_magnitudes() {
+        use super::{s_lt_magnitudes, s_lt_magnitudes_outlined};
+        let cases: [(&[Digit], &[Digit], bool); 9] = [
+            (&[], &[], false),
+            (&[], &[1], true),
+            (&[1], &[], false),
+            (&[Digit::MAX], &[0, 1], true),
+            (&[0, 1], &[Digit::MAX], false),
+            (&[1, 2, 3], &[1, 2, 3], false),
+            (&[2, 2, 3], &[1, 2, 3], false),
+            (&[1, 2, 3], &[2, 2, 3], true),
+            (&[9, 9, 2], &[0, 0, 3], true),
+        ];
+        for (a, b, expected) in cases {
+            assert_eq!(s_lt_magnitudes(a, b), expected);
+            assert_eq!(s_lt_magnitudes_outlined(a, b), expected);
+        }
+    }
+
     /// ```text
     /// cargo test --release --features "std,rand" -p arbi comparisons::tests::tune_eq_digitwise_cutoff -- --ignored --nocapture
     /// ```

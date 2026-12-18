@@ -969,6 +969,27 @@ mod tests {
     }
 
     #[test]
+    fn clone_with_spare_keeps_digits_and_sets_sign() {
+        for digits in [&[][..], &[7], &[7, 8], &[7, 8, 9]] {
+            for neg in [false, true] {
+                let original = Digits::from_slice_with_spare(digits, 0);
+                let clone = original.clone_with_spare(3, neg);
+                assert_eq!(&*clone, digits);
+                assert_eq!(clone.neg(), neg);
+                assert_eq!(is_inline(&clone), is_inline(&original));
+                if !is_inline(&clone) {
+                    assert!(clone.capacity() >= digits.len() + 3);
+                }
+                assert_eq!(
+                    alloc::format!("{:?}", clone),
+                    alloc::format!("{:?}", digits)
+                );
+                assert_eq!((&clone).into_iter().count(), digits.len());
+            }
+        }
+    }
+
+    #[test]
     #[should_panic(expected = "capacity overflow")]
     fn reserving_too_much_panics_like_vec() {
         let mut digits = Digits::from_slice_with_spare(&[1, 2], 0);

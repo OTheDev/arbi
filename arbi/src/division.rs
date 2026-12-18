@@ -881,8 +881,9 @@ impl Arbi {
                     );
                 }
                 DigitBuf::trim(&mut vec);
-                let neg =
-                    !vec.is_empty() && (n.is_negative() ^ d.is_negative());
+                // Not zero, as n has more digits than d
+                debug_assert!(!vec.is_empty());
+                let neg = n.is_negative() ^ d.is_negative();
                 return Self {
                     vec: Digits::on_heap(vec, neg),
                 };
@@ -1947,6 +1948,18 @@ mod test_operand_sizes {
     #[should_panic(expected = "Division by zero attempt.")]
     fn remainder_of_long_dividend_by_zero_panics() {
         let _ = -(Arbi::one() << (5 * Digit::BITS as usize)) % Arbi::zero();
+    }
+
+    #[test]
+    #[should_panic(expected = "Division by zero attempt.")]
+    fn quotient_of_short_dividend_ref_by_zero_ref_panics() {
+        let _ = &Arbi::from(5) / &Arbi::zero();
+    }
+
+    #[test]
+    #[should_panic(expected = "Division by zero attempt.")]
+    fn remainder_of_short_dividend_ref_by_zero_ref_panics() {
+        let _ = &Arbi::from(-5) % &Arbi::zero();
     }
 
     #[test]

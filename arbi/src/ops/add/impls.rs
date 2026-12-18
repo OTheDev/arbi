@@ -693,10 +693,9 @@ impl Arbi {
     }
 
     /// self += (-1)^{b_neg} b, for a magnitude b (normalized). `b_ddigit()` is
-    /// b as a double digit, if it has at most two digits. `DIGIT` is whether b
-    /// is likely a single digit.
+    /// b as a double digit, if it has at most two digits.
     #[inline(always)]
-    fn iadd_signed<const CALL: bool, const DIGIT: bool>(
+    fn iadd_signed(
         &mut self,
         b: &[Digit],
         b_ddigit: impl FnOnce() -> Option<DDigit>,
@@ -704,11 +703,7 @@ impl Arbi {
     ) {
         let a_neg = self.is_negative();
         if let Some(vec) = self.vec.as_mut_vec() {
-            if !CALL {
-                let neg = s_iadd_signed(vec, a_neg, b, b_neg);
-                self.set_negative(neg);
-            } else if let (true, [digit]) = (DIGIT, b) {
-                let digit = *digit;
+            if let [digit] = *b {
                 let neg = s_iadd_signed_digit_vec(vec, a_neg, digit, b_neg);
                 self.set_negative(neg);
             } else if a_neg == b_neg {
@@ -777,7 +772,7 @@ impl Arbi {
 
     #[inline(always)]
     pub(crate) fn iadd_with_arbi_like_view(&mut self, other: ArbiLikeView) {
-        self.iadd_signed::<true, true>(
+        self.iadd_signed(
             other.vec,
             || s_as_ddigit(other.vec),
             other.is_negative(),
@@ -787,7 +782,7 @@ impl Arbi {
     #[inline(always)]
     pub(crate) fn isub_with_arbi_like_view(&mut self, other: ArbiLikeView) {
         // x - y = x + (-y)
-        self.iadd_signed::<true, true>(
+        self.iadd_signed(
             other.vec,
             || s_as_ddigit(other.vec),
             !other.is_negative(),
@@ -833,6 +828,47 @@ impl Arbi {
         DigitBuf::trim(&mut vec);
         Arbi {
             vec: Digits::on_heap(vec, x_neg),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn signed_digit_into_short_vector() {
+        let magnitudes: [&[Digit]; 8] = [
+            &[],
+            &[1],
+            &[5],
+            &[Digit::MAX - 1],
+            &[Digit::MAX],
+            &[0, 1],
+            &[Digit::MAX, 1],
+            &[Digit::MAX, Digit::MAX],
+        ];
+        let digits = [0, 1, 4, 5, 6, Digit::MAX - 1, Digit::MAX];
+        for a in magnitudes {
+            for a_neg in [false, true] {
+                if a.is_empty() && a_neg {
+                    continue;
+                }
+                for b in digits {
+                    for b_neg in [false, true] {
+                        let x = Arbi::from_slice(a, a_neg);
+                        let y = Arbi::from_slice(&[b], b_neg && b != 0);
+                        assert!(x.vec.as_inline().is_some());
+                        let expected = &x + &y;
+
+                        let mut vec = a.to_vec();
+                        let neg =
+                            s_iadd_signed_digit_vec(&mut vec, a_neg, b, b_neg);
+                        assert_eq!(vec.as_slice(), &*expected.vec);
+                        assert_eq!(neg, expected.is_negative());
+                    }
+                }
+            }
         }
     }
 }
