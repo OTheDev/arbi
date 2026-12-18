@@ -1,7 +1,7 @@
+use crate::digits::{DigitBuf, Digits};
 use crate::macros::for_all_ints;
 use crate::ops::shl::impls::s_ishl;
-use crate::{Arbi, BitCount, Digit};
-use alloc::vec::Vec;
+use crate::{Arbi, BitCount, Digit, Vec};
 use core::ops::{Shl, ShlAssign};
 
 impl Arbi {
@@ -37,9 +37,32 @@ impl Arbi {
         shifted_out
     }
 
+    /// Return the three digits (least significant first) of |x| 2^{bits}.
+    /// Assumes |x| is stored inline with at most two digits and
+    /// `bits` < `Digit::BITS`.
+    #[inline(always)]
+    fn lshift_inline(x: &Self, bits: BitCount) -> Option<[Digit; 3]> {
+        let x = x.vec.as_inline()?;
+        if bits >= Digit::BITS as BitCount {
+            return None;
+        }
+        let bits = bits as u32;
+        let (x_0, x_1) = (x as Digit, (x >> Digit::BITS) as Digit);
+        let rest = Digit::BITS - 1 - bits;
+        Some([
+            x_0 << bits,
+            (x_1 << bits) | (x_0 >> 1 >> rest),
+            x_1 >> 1 >> rest,
+        ])
+    }
+
     /// Shift `self` left by `bits` bits.
     /// Equivalent to `self` * (2 ** bits).
     pub(crate) fn lshift(&mut self, bits: BitCount) {
+        if let Some(digits) = Self::lshift_inline(self, bits) {
+            self.vec.assign_three(digits);
+            return;
+        }
         if self.is_zero() {
             return;
         }
@@ -48,55 +71,104 @@ impl Arbi {
             .unwrap_or(usize::MAX);
         let bit_shift = (bits % Digit::BITS as BitCount) as u32;
         let old_size = self.size();
-        let new_size = old_size
-            .saturating_add(dig_shift)
-            .saturating_add(usize::from(bit_shift != 0));
+        let grows = self.vec[old_size - 1].leading_zeros() < bit_shift;
+        let top = old_size.saturating_add(dig_shift);
+        let new_size = top.saturating_add(usize::from(grows));
         self.vec.resize(new_size, 0);
-        let top = dig_shift + old_size;
-        if bit_shift == 0 {
+        let shifted_out = if bit_shift == 0 {
             self.vec.copy_within(0..old_size, dig_shift);
+            0
         } else if old_size < Self::LSHIFT_VECTOR_THRESHOLD
             || (dig_shift != 0 && old_size < Self::LSHIFT_TWO_PASS_THRESHOLD)
         {
-            self.vec[top] = Self::dslice_lshift_inplace(
+            Self::dslice_lshift_inplace(
                 &mut self.vec,
                 dig_shift,
                 old_size,
                 bit_shift,
-            );
+            )
         } else {
             self.vec.copy_within(0..old_size, dig_shift);
-            self.vec[top] =
-                Self::ishl_long(&mut self.vec[dig_shift..top], bit_shift);
+            Self::ishl_long(&mut self.vec[dig_shift..top], bit_shift)
+        };
+        debug_assert_eq!(shifted_out != 0, grows);
+        if grows {
+            self.vec[top] = shifted_out;
         }
         self.vec[..dig_shift].fill(0);
         self.trim();
     }
 
     /// Returns x * (2 ** bits), allocated once at its final size.
+    #[inline]
     pub(crate) fn lshift_ref(x: &Self, bits: BitCount) -> Self {
-        if x.is_zero() {
+        if let Some(digits) = Self::lshift_inline(x, bits) {
+            return Self::from_parts(
+                Digits::from_three(digits),
+                x.is_negative(),
+            );
+        }
+        Self::lshift_ref_general(x, bits)
+    }
+
+    fn lshift_ref_general(x: &Self, bits: BitCount) -> Self {
+        let (digits, neg): (&[Digit], bool) = (&x.vec, x.is_negative());
+        if digits.is_empty() {
             return Self::zero();
         }
         let dig_shift = (bits / Digit::BITS as BitCount)
             .try_into()
             .unwrap_or(usize::MAX);
         let bit_shift = (bits % Digit::BITS as BitCount) as u32;
-        let new_size = x
-            .size()
+        let new_size = digits
+            .len()
             .saturating_add(dig_shift)
             .saturating_add(usize::from(bit_shift != 0));
-        let mut vec: Vec<Digit> = Vec::with_capacity(new_size);
-        vec.resize(dig_shift, 0);
+        if new_size <= Digits::INLINE_CAPACITY {
+            return Self::lshifted_inline(digits, neg, dig_shift, bit_shift);
+        }
+        let mut vec = Vec::with_capacity(new_size);
+        Self::extend_with_lshifted(&mut vec, digits, dig_shift, bit_shift);
+        Self {
+            vec: Digits::on_heap(vec, neg),
+        }
+    }
+
+    #[inline(never)]
+    fn lshifted_inline(
+        digits: &[Digit],
+        neg: bool,
+        dig_shift: usize,
+        bit_shift: u32,
+    ) -> Self {
+        let mut ret = Self::zero();
+        Self::extend_with_lshifted(&mut ret.vec, digits, dig_shift, bit_shift);
+        ret.set_negative(neg);
+        ret
+    }
+
+    /// Digits of x 2^{dig_shift Digit::BITS + bit_shift} are pushed/extended
+    /// onto `to`.
+    ///
+    /// x has no MSD that is zero. to also won't have a zero MSD.
+    ///
+    /// 0 <= bit_shift < Digit::BITS.
+    #[inline(always)]
+    fn extend_with_lshifted<V: DigitBuf>(
+        to: &mut V,
+        x: &[Digit],
+        dig_shift: usize,
+        bit_shift: u32,
+    ) {
+        to.resize(dig_shift, 0);
         if bit_shift == 0 {
-            vec.extend_from_slice(&x.vec);
+            to.extend_from_slice(x);
         } else {
-            let carry = Self::extend_with_shl(&mut vec, &x.vec, bit_shift);
+            let carry = Self::extend_with_shl(to, x, bit_shift);
             if carry != 0 {
-                vec.push(carry);
+                to.push(carry);
             }
         }
-        Self { vec, neg: x.neg }
     }
 }
 
@@ -164,6 +236,7 @@ macro_rules! impl_shl_integral {
 impl Shl<$bitcount> for &Arbi {
     type Output = Arbi;
     #[allow(unused_comparisons)]
+    #[inline]
     fn shl(self, rhs: $bitcount) -> Arbi {
         assert!(rhs >= 0, "Only nonnegative shifts are supported");
         Arbi::lshift_ref(self, rhs.try_into().unwrap_or(BitCount::MAX))
@@ -181,7 +254,15 @@ impl<'a> Shl<&'a $bitcount> for &Arbi {
 /// See, for example, [`Shl<u32> for &Arbi`](#impl-Shl<u32>-for-%26Arbi).
 impl Shl<$bitcount> for Arbi {
     type Output = Arbi;
+    #[allow(unused_comparisons)]
     fn shl(mut self, rhs: $bitcount) -> Arbi {
+        assert!(rhs >= 0, "Only nonnegative shifts are supported");
+        if let Some(digits) = Arbi::lshift_inline(
+            &self,
+            rhs.try_into().unwrap_or(BitCount::MAX),
+        ) {
+            return Arbi::from_parts(Digits::from_three(digits), self.is_negative());
+        }
         self <<= rhs;
         self
     }

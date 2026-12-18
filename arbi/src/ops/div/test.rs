@@ -149,7 +149,7 @@ fn dividend(
             let mut a = (q * &b_arbi + r).vec;
             assert!(a.len() <= n + m);
             a.resize(n + m, 0);
-            a
+            a.to_vec()
         }
     }
 }
@@ -369,7 +369,7 @@ fn divrem_quadratic(a: &Arbi, b: &Arbi) -> (Arbi, Arbi) {
     s_divrem_basecase(&mut q, &mut u, &v);
     u.truncate(n);
     let q = Arbi::from_digits(q, a.is_negative() != b.is_negative());
-    let r = Arbi::from_digits(u, a.is_negative()) >> e;
+    let r = Arbi::from_digits(u.to_vec(), a.is_negative()) >> e;
     (q, r)
 }
 

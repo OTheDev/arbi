@@ -19,7 +19,7 @@ impl Arbi {
         lowercase: bool,
     ) -> fmt::Result {
         debug_assert!(base.value().is_power_of_two());
-        if !self.neg {
+        if !self.is_negative() {
             let value: DDigit = match self.vec[..] {
                 [] => 0,
                 [lo] => lo as DDigit,

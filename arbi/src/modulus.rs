@@ -406,7 +406,7 @@ impl Modulus {
         if modulus.is_zero() {
             panic!("Division by zero: modulus cannot be zero");
         }
-        let n = modulus.vec.clone();
+        let n = modulus.vec.to_vec();
         if modulus.is_power_of_two() && !(n.len() == 1 && n[0] == 1) {
             // N = 2^s, s = (n - 1) Digit::BITS + bits
             let top = n[n.len() - 1];
@@ -1218,7 +1218,8 @@ mod tests {
     fn random_with_digits<R: Rng>(rng: &mut R, digits: usize) -> Arbi {
         let mut x = Arbi::zero();
         if digits > 0 {
-            x.vec = (0..digits).map(|_| rng.gen::<Digit>()).collect();
+            x.vec
+                .set_digits((0..digits).map(|_| rng.gen::<Digit>()).collect());
             if x.vec[digits - 1] == 0 {
                 x.vec[digits - 1] = 1;
             }
@@ -1453,7 +1454,7 @@ mod tests {
         for high in [1, 2, Digit::MAX / 2, Digit::MAX / 2 + 1, Digit::MAX] {
             for low in [0, 1, 2, Digit::MAX - 1, Digit::MAX] {
                 let mut n = Arbi::zero();
-                n.vec = alloc::vec![low, high];
+                n.vec.set_digits(alloc::vec![low, high].into());
                 extremes.push(n);
             }
         }

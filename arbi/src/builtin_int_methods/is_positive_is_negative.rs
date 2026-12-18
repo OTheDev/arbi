@@ -21,7 +21,7 @@ impl Arbi {
     /// \\( O(1) \\)
     #[inline(always)]
     pub fn is_positive(&self) -> bool {
-        !self.neg && !self.is_zero()
+        !self.is_negative() && !self.is_zero()
     }
 
     /// Returns `true` if `self` is negative and `false` if the number is zero
@@ -44,7 +44,7 @@ impl Arbi {
     /// \\( O(1) \\)
     #[inline(always)]
     pub fn is_negative(&self) -> bool {
-        self.neg
+        self.vec.neg()
     }
 }
 

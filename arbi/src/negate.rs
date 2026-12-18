@@ -38,7 +38,7 @@ impl Arbi {
     #[inline(always)]
     pub fn negate_mut(&mut self) {
         if self.size() > 0 {
-            self.neg = !self.neg;
+            self.set_negative(!self.is_negative());
         }
     }
 
@@ -57,8 +57,7 @@ impl Arbi {
     /// \\( O(n) \\)
     #[inline(always)]
     pub fn negate_ref(&self) -> Self {
-        let ret = self.clone();
-        ret.negate()
+        -self
     }
 }
 

@@ -44,13 +44,13 @@ impl Arbi {
         } else {
             Self::dmul_karatsuba(w, u, v);
         }
-        w.neg = u_is_neg != v_is_neg;
+        w.set_negative(u_is_neg != v_is_neg);
     }
 
     fn dbisect(x: &[Digit], lower: &mut Self, upper: &mut Self, n: usize) {
         let bisect_point = core::cmp::min(n, x.len());
-        lower.vec = x[..bisect_point].to_vec();
-        upper.vec = x[bisect_point..].to_vec();
+        lower.vec.set_digits(x[..bisect_point].to_vec().into());
+        upper.vec.set_digits(x[bisect_point..].to_vec().into());
         lower.trim();
         upper.trim();
     }
@@ -1008,8 +1008,8 @@ mod algorithms {
             for p in 0..NUM_PATTERNS {
                 let mut a = Arbi::zero();
                 let mut b = Arbi::zero();
-                a.vec = pattern(&mut rng, m, p);
-                b.vec = pattern(&mut rng, n, p + 1);
+                a.vec.set_digits(pattern(&mut rng, m, p).into());
+                b.vec.set_digits(pattern(&mut rng, n, p + 1).into());
                 a.trim();
                 b.trim();
                 if a.is_zero() || b.is_zero() {
@@ -1018,7 +1018,7 @@ mod algorithms {
                 b.negate_mut();
 
                 let mut expected = Arbi::zero();
-                expected.vec = gradeschool(&a.vec, &b.vec);
+                expected.vec.set_digits(gradeschool(&a.vec, &b.vec).into());
                 expected.trim();
                 expected.negate_mut();
                 assert_eq!(&a * &b, expected);
@@ -1028,7 +1028,7 @@ mod algorithms {
                 assert_eq!(c, expected);
 
                 let mut expected = Arbi::zero();
-                expected.vec = gradeschool(&a.vec, &a.vec);
+                expected.vec.set_digits(gradeschool(&a.vec, &a.vec).into());
                 expected.trim();
                 assert_eq!(&a * &a, expected);
                 assert_eq!(a.clone() * a.clone(), expected);
@@ -1086,7 +1086,7 @@ mod fft {
 
     fn to_arbi(v: &[Digit]) -> Arbi {
         let mut a = Arbi::zero();
-        a.vec = v.to_vec();
+        a.vec.set_digits(v.to_vec().into());
         a.trim();
         a
     }
@@ -1106,7 +1106,7 @@ mod fft {
         assert!(!x.is_negative() && *x <= (Arbi::one() << (ndash * BITS)));
         let mut v = x.vec.clone();
         v.resize(ndash + 1, 0);
-        v
+        v.to_vec()
     }
 
     /// 0, 1, 2, 2^n' - 1, 2^n', and random residues

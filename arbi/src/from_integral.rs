@@ -3,6 +3,7 @@
 //! - zero-extend if the source is unsigned
 //! - sign-extend if the source is signed
 
+use crate::digits::Digits;
 use crate::{Arbi, Digit};
 use core::ops::Shr;
 
@@ -34,8 +35,24 @@ macro_rules! impl_from_integral {
 /// \\( O(1) \\)
 #[allow(unused_comparisons)]
 impl From<$signed> for Arbi {
+    #[inline]
     fn from(value: $signed) -> Self {
         type UnsignedT = $unsigned;
+
+        if UnsignedT::BITS <= 3 * Digit::BITS {
+            // Stored inline, no memory allocation
+            let mut magnitude: UnsignedT = if value < 0 {
+                (0 as UnsignedT).wrapping_sub(value as UnsignedT)
+            } else {
+                value as UnsignedT
+            };
+            let mut digits = [0 as Digit; 3];
+            for digit in &mut digits {
+                *digit = magnitude as Digit;
+                magnitude = magnitude.checked_shr(Digit::BITS).unwrap_or(0);
+            }
+            return Arbi::from_parts(Digits::from_three(digits), value < 0);
+        }
 
         let mut uvalue: UnsignedT;
         let mut x = Arbi::zero();
@@ -43,10 +60,10 @@ impl From<$signed> for Arbi {
             return x;
         } else if value < 0 {
             uvalue = (0 as UnsignedT).wrapping_sub(value as UnsignedT);
-            x.neg = true;
+            x.set_negative(true);
         } else {
             uvalue = value as UnsignedT;
-            x.neg = false;
+            x.set_negative(false);
         }
 
         if UnsignedT::BITS <= Digit::BITS {
@@ -123,7 +140,7 @@ mod test_internal_representation_after_from_integral {
 
         assert_eq!(digit_max.vec.len(), 1);
         assert_eq!(digit_max.vec[0], Digit::MAX);
-        assert!(!digit_max.neg);
+        assert!(!digit_max.is_negative());
     }
 
     #[test]
@@ -133,7 +150,7 @@ mod test_internal_representation_after_from_integral {
         assert_eq!(digit_max.vec.len(), 2);
         assert_eq!(digit_max.vec[0], 0);
         assert_eq!(digit_max.vec[1], 1);
-        assert!(!digit_max.neg);
+        assert!(!digit_max.is_negative());
     }
 
     #[test]
@@ -142,7 +159,7 @@ mod test_internal_representation_after_from_integral {
 
         assert_eq!(minus_digit_max.vec.len(), 1);
         assert_eq!(minus_digit_max.vec[0], Digit::MAX);
-        assert!(minus_digit_max.neg);
+        assert!(minus_digit_max.is_negative());
     }
 
     #[test]
@@ -152,7 +169,7 @@ mod test_internal_representation_after_from_integral {
         assert_eq!(minus_digit_max.vec.len(), 2);
         assert_eq!(minus_digit_max.vec[0], 0);
         assert_eq!(minus_digit_max.vec[1], 1);
-        assert!(minus_digit_max.neg);
+        assert!(minus_digit_max.is_negative());
     }
 
     #[test]

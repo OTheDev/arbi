@@ -27,7 +27,7 @@ impl Arbi {
         };
         let shift = 8 * (significant_bytes(top) - 1);
         let top_byte = top >> shift;
-        if self.neg {
+        if self.is_negative() {
             // |self| > 2^{8k - 1}
             top_byte > 0x80
                 || (top_byte == 0x80
@@ -147,7 +147,7 @@ impl Arbi {
         let mut bytes = Vec::with_capacity(self.magnitude_bytes() + sign_bytes);
         self.extend_with_magnitude_le(&mut bytes);
         bytes.resize(bytes.len() + sign_bytes, 0);
-        if self.neg {
+        if self.is_negative() {
             bytes.to_twos_complement(ByteOrder::Le);
         }
         bytes
@@ -183,7 +183,7 @@ impl Arbi {
         let mut bytes = Vec::with_capacity(self.magnitude_bytes() + sign_bytes);
         bytes.resize(sign_bytes, 0);
         self.extend_with_magnitude_be(&mut bytes);
-        if self.neg {
+        if self.is_negative() {
             bytes.to_twos_complement(ByteOrder::Be);
         }
         bytes

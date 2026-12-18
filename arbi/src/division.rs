@@ -1,3 +1,5 @@
+use crate::digits::{DigitBuf, Digits};
+use crate::ops::add::impls::s_as_ddigit;
 use crate::ops::div::divrem_scratch_size;
 use crate::ops::div::impls::s_divrem;
 use crate::ops::shl::impls::{s_ishl, s_shl};
@@ -535,7 +537,8 @@ impl Arbi {
         debug_assert!(d >> (Digit::BITS - 1) == 1);
         debug_assert!(k < Digit::BITS);
         debug_assert!((d >> k) << k == d);
-        let n = u.vec.len();
+        let digits: &mut [Digit] = &mut u.vec;
+        let n = digits.len();
         if n == 0 {
             return 0;
         }
@@ -546,24 +549,24 @@ impl Arbi {
             // (3) for j = n - 1, ..., 0
             for j in (0..n).rev() {
                 // (4) (qj, r) <- DIV2BY1(<r, uj>, d, v)
-                let (qj, rj) = Self::div_2_by_1(r, u.vec[j], d, v);
-                u.vec[j] = qj;
+                let (qj, rj) = Self::div_2_by_1(r, digits[j], d, v);
+                digits[j] = qj;
                 r = rj;
             }
         } else {
             /* Unnormalized divisor case */
             let compl_k = Digit::BITS - k;
-            r = u.vec[n - 1] >> compl_k;
+            r = digits[n - 1] >> compl_k;
             // (3) for j = n - 1, ..., 0
             for j in (0..n).rev() {
                 let uj = if j == 0 {
-                    u.vec[0] << k
+                    digits[0] << k
                 } else {
-                    (u.vec[j] << k) | (u.vec[j - 1] >> compl_k)
+                    (digits[j] << k) | (digits[j - 1] >> compl_k)
                 };
                 // (4) (qj, r) <- DIV2BY1(<r, uj>, d, v)
                 let (qj, rj) = Self::div_2_by_1(r, uj, d, v);
-                u.vec[j] = qj;
+                digits[j] = qj;
                 r = rj;
             }
             r >>= k;
@@ -608,7 +611,7 @@ impl Arbi {
     /// num_digits(x 2^e) <= x.len() + 1
     /// 0 < e < Digit::BITS.
     pub(crate) fn extend_with_shl(
-        to: &mut Vec<Digit>,
+        to: &mut impl Extend<Digit>,
         x: &[Digit],
         e: u32,
     ) -> Digit {
@@ -621,6 +624,20 @@ impl Arbi {
             digit
         }));
         carry
+    }
+
+    /// The u.len() + 1 digits of u 2^e are pushed/extended onto `to`.
+    ///
+    /// 0 <= e < Digit::BITS.
+    #[inline(always)]
+    fn extend_with_normalized<V: DigitBuf>(to: &mut V, u: &[Digit], e: u32) {
+        if e == 0 {
+            to.extend_from_slice(u);
+            to.push(0);
+        } else {
+            let carry = Self::extend_with_shl(to, u, e);
+            to.push(carry);
+        }
     }
 
     /// Q <- floor(A / B), A <- A mod B, where A = u 2^e (n + m digits, in `a`)
@@ -679,16 +696,13 @@ impl Arbi {
         let e: u32 = v[n - 1].leading_zeros();
 
         // A <- u 2^e
-        let a = &mut r.vec;
-        a.clear();
-        a.reserve(n + m);
-        if e == 0 {
-            a.extend_from_slice(u);
-            a.push(0);
-        } else {
-            let carry = Self::extend_with_shl(a, u, e);
-            a.push(carry);
+        r.vec.clear();
+        r.vec.reserve(n + m);
+        match r.vec.as_mut_vec() {
+            Some(vec) => Self::extend_with_normalized(vec, u, e),
+            None => Self::extend_with_normalized(&mut r.vec, u, e),
         }
+        let a = &mut r.vec;
 
         /* (2) - (7) */
         q.vec.clear();
@@ -721,18 +735,9 @@ impl Arbi {
         n: &[Digit],
         d: &[Digit],
     ) -> Option<(DDigit, DDigit)> {
-        fn as_ddigit(x: &[Digit]) -> DDigit {
-            debug_assert!(x.len() <= 2);
-            let mut value: DDigit = 0;
-            for &x_i in x.iter().rev() {
-                value = (value << Digit::BITS) | x_i as DDigit;
-            }
-            value
-        }
-        if n.len() <= 2 && d.len() <= 2 {
-            Some((as_ddigit(n), as_ddigit(d)))
-        } else {
-            None
+        match (s_as_ddigit(n), s_as_ddigit(d)) {
+            (Some(n), Some(d)) => Some((n, d)),
+            _ => None,
         }
     }
 
@@ -748,53 +753,169 @@ impl Arbi {
     fn assign_magnitude_ddigit(&mut self, x: DDigit) {
         let x_0 = x as Digit;
         let x_1 = (x >> Digit::BITS) as Digit;
-        self.vec.clear();
-        if x_1 != 0 {
-            self.vec.extend_from_slice(&[x_0, x_1]);
-        } else if x_0 != 0 {
-            self.vec.push(x_0);
+        self.vec.assign_three([x_0, x_1, 0]);
+    }
+
+    /// (floor(n / d), n mod d), for d nonzero.
+    #[inline(always)]
+    fn divrem_ddigits(n: DDigit, d: DDigit) -> (DDigit, DDigit) {
+        if ((n | d) >> Digit::BITS) == 0 {
+            let (n, d) = (n as Digit, d as Digit);
+            ((n / d) as DDigit, (n % d) as DDigit)
+        } else {
+            Self::divrem_ddigits_wide(n, d)
         }
+    }
+
+    /// `Arbi::divrem_ddigits()`, for when n or d has two digits.
+    #[inline(never)]
+    fn divrem_ddigits_wide(n: DDigit, d: DDigit) -> (DDigit, DDigit) {
+        Self::divrem_ddigits_wide_impl(n, d)
+    }
+
+    /// One of the two that `Arbi::divrem_ddigits_wide()` returns.
+    #[inline(never)]
+    fn div_or_rem_ddigits_wide(
+        n: DDigit,
+        d: DDigit,
+        remainder: bool,
+    ) -> DDigit {
+        let (q, r) = Self::divrem_ddigits_wide_impl(n, d);
+        if remainder {
+            r
+        } else {
+            q
+        }
+    }
+
+    #[inline(always)]
+    fn divrem_ddigits_wide_impl(n: DDigit, d: DDigit) -> (DDigit, DDigit) {
+        if (d >> Digit::BITS) == 0 {
+            // Two digits by one
+            let (u_1, u_0) = ((n >> Digit::BITS) as Digit, n as Digit);
+            let (q, r) = Self::div_2_by_1_any(u_1, u_0, d as Digit);
+            (q, r as DDigit)
+        } else {
+            // Division of double digits much slower
+            let q = n / d;
+            (q, n - q * d)
+        }
+    }
+
+    /// (floor(<u_1, u_0> / d), <u_1, u_0> mod d), for any d > 0.
+    #[inline(always)]
+    fn div_2_by_1_any(u_1: Digit, u_0: Digit, d: Digit) -> (DDigit, Digit) {
+        let (q_1, r_1) = if u_1 < d {
+            (0, u_1)
+        } else {
+            (u_1 / d, u_1 % d)
+        };
+        let k = d.leading_zeros();
+        let d_k = d << k;
+        let v = Self::reciprocal_word(d_k);
+        // <r_1, u_0> 2^k, below d_k B as r_1 < d
+        let (hi, lo) = if k == 0 {
+            (r_1, u_0)
+        } else {
+            ((r_1 << k) | (u_0 >> (Digit::BITS - k)), u_0 << k)
+        };
+        let (q_0, r) = Self::div_2_by_1(hi, lo, d_k, v);
+        (((q_1 as DDigit) << Digit::BITS) | q_0 as DDigit, r >> k)
+    }
+
+    /// The quotient or remainder of the magnitudes of n and d, with the sign
+    /// `neg` (unless zero), if both are stored inline with at most two digits
+    /// and d not zero. No memory allocation.
+    #[inline(always)]
+    fn divrem_inline(
+        n: &Self,
+        d: &Self,
+        remainder: bool,
+        neg: bool,
+    ) -> Option<Self> {
+        let (x, y) = (n.vec.as_inline()?, d.vec.as_inline()?);
+        if y == 0 {
+            return None;
+        }
+        let z = if ((x | y) >> Digit::BITS) == 0 {
+            // Single digits, the usual case
+            let (x, y) = (x as Digit, y as Digit);
+            (if remainder { x % y } else { x / y }) as DDigit
+        } else {
+            Self::div_or_rem_ddigits_wide(x, y, remainder)
+        };
+        Some(Self::from_parts(
+            Digits::from_three([z as Digit, (z >> Digit::BITS) as Digit, 0]),
+            neg && z != 0,
+        ))
     }
 
     /// N / D, round towards zero. Panic on a zero divisor.
     fn tdivide_quotient(n: &Self, d: &Self) -> Self {
+        if let Some(q) =
+            Self::divrem_inline(n, d, false, n.is_negative() ^ d.is_negative())
+        {
+            return q;
+        }
         let mut q = Arbi::zero();
         match Self::magnitudes_as_ddigits(&n.vec, &d.vec) {
             Some((n_abs, d_abs)) if d_abs != 0 => {
-                q.assign_magnitude_ddigit(n_abs / d_abs);
-                q.neg = q.size() > 0 && (n.is_negative() ^ d.is_negative());
-            }
-            // num_digits(n) > 2, num_digits(d) = 1
-            None if d.size() == 1 => {
-                q.vec.resize(n.size(), 0);
-                Self::div_n_by_1(Some(&mut q.vec), &n.vec, d.vec[0]);
-                q.trim();
-                q.neg = q.size() > 0 && (n.is_negative() ^ d.is_negative());
-            }
-            // num_digits(n) > 2, num_digits(d) = 2
-            None if d.size() == 2 => {
-                q.vec.resize(n.size(), 0);
-                Self::div_n_by_2(
-                    Some(&mut q.vec),
-                    &n.vec,
-                    Self::two_digits_as_ddigit(&d.vec),
+                q.assign_magnitude_ddigit(Self::divrem_ddigits(n_abs, d_abs).0);
+                q.set_negative(
+                    q.size() > 0 && (n.is_negative() ^ d.is_negative()),
                 );
-                q.trim();
-                q.neg = q.size() > 0 && (n.is_negative() ^ d.is_negative());
+            }
+            // num_digits(n) > 2, num_digits(d) is 1 or 2.
+            None if matches!(d.size(), 1 | 2) => {
+                // Where the digits are is asked once
+                let (n_digits, d_digits): (&[Digit], &[Digit]) =
+                    (&n.vec, &d.vec);
+                let mut vec = vec![0; n_digits.len()];
+                if let [d_0] = *d_digits {
+                    Self::div_n_by_1(Some(&mut vec), n_digits, d_0);
+                } else {
+                    Self::div_n_by_2(
+                        Some(&mut vec),
+                        n_digits,
+                        Self::two_digits_as_ddigit(d_digits),
+                    );
+                }
+                DigitBuf::trim(&mut vec);
+                // Not zero, as n has more digits than d
+                debug_assert!(!vec.is_empty());
+                let neg = n.is_negative() ^ d.is_negative();
+                return Self {
+                    vec: Digits::on_heap(vec, neg),
+                };
             }
             _ => {
-                let mut r = Arbi::zero();
+                let (mut q, mut r) = Self::with_capacity_for_division(n, d);
                 Self::tdivide(&mut q, &mut r, n, d);
+                return q;
             }
         }
         q
+    }
+
+    fn with_capacity_for_division(n: &Self, d: &Self) -> (Self, Self) {
+        if n.size() < d.size() {
+            // The quotient is zero, the remainder is n
+            return (Arbi::zero(), Arbi::with_capacity(n.size()));
+        }
+        // As resized/reserved in `ddiv_algo_knuth()`
+        (
+            Arbi::with_capacity(n.size() - d.size() + 2),
+            Arbi::with_capacity(n.size() + 1),
+        )
     }
 
     /// |N| mod |D|, D != 0, num_digits(D) <= 2 (`None` otherwise)
     #[inline]
     fn remainder_magnitude_small_divisor(n: &Self, d: &Self) -> Option<DDigit> {
         match Self::magnitudes_as_ddigits(&n.vec, &d.vec) {
-            Some((n_abs, d_abs)) if d_abs != 0 => Some(n_abs % d_abs),
+            Some((n_abs, d_abs)) if d_abs != 0 => {
+                Some(Self::divrem_ddigits(n_abs, d_abs).1)
+            }
             // num_digits(n) > 2, num_digits(d) = 1
             None if d.size() == 1 => {
                 Some(Self::div_n_by_1(None, &n.vec, d.vec[0]) as DDigit)
@@ -812,15 +933,19 @@ impl Arbi {
     /// N % D
     /// Result is negative only when N is negative. Panic on a zero divisor.
     fn tdivide_remainder(n: &Self, d: &Self) -> Self {
+        if let Some(r) = Self::divrem_inline(n, d, true, n.is_negative()) {
+            return r;
+        }
         let mut r = Arbi::zero();
         match Self::remainder_magnitude_small_divisor(n, d) {
             Some(rem) => {
                 r.assign_magnitude_ddigit(rem);
-                r.neg = r.size() > 0 && n.is_negative();
+                r.set_negative(r.size() > 0 && n.is_negative());
             }
             None => {
-                let mut q = Arbi::zero();
+                let (mut q, mut r) = Self::with_capacity_for_division(n, d);
                 Self::tdivide(&mut q, &mut r, n, d);
+                return r;
             }
         }
         r
@@ -834,49 +959,49 @@ impl Arbi {
     }
 
     /// A <- u 2^e inplace, for `divrem_normalized_dividend()`. Returns e.
-    fn normalize_dividend(u: &mut Vec<Digit>, v: &[Digit]) -> u32 {
+    fn normalize_dividend(u: &mut Digits, v: &[Digit]) -> u32 {
         let e = v[v.len() - 1].leading_zeros();
         let carry = if e == 0 { 0 } else { s_ishl(u, e) };
         u.push(carry);
         e
     }
 
-    /// |N| <- floor(|N| / |D|). Sign of N unchanged. Returns true if
+    /// |N| <- floor(|N| / |D|), for the digits d of D, without most
+    /// significant zero digits. Sign of N unchanged. Returns true if
     /// |N| mod |D| nonzero. Panic on a zero divisor.
-    fn divide_magnitude_assign(n: &mut Self, d: &Self) -> bool {
-        if d.is_zero() {
+    fn divide_magnitude_assign(n: &mut Self, d: &[Digit]) -> bool {
+        if d.is_empty() {
             panic!("Division by zero attempt.");
         }
-        if let Some((n_abs, d_abs)) =
-            Self::magnitudes_as_ddigits(&n.vec, &d.vec)
-        {
-            n.assign_magnitude_ddigit(n_abs / d_abs);
-            return n_abs % d_abs != 0;
+        if let Some((n_abs, d_abs)) = Self::magnitudes_as_ddigits(&n.vec, d) {
+            let (q, r) = Self::divrem_ddigits(n_abs, d_abs);
+            n.assign_magnitude_ddigit(q);
+            return r != 0;
         }
-        if Self::magnitude_below_divisor(&n.vec, &d.vec) {
+        if Self::magnitude_below_divisor(&n.vec, d) {
             let inexact = !n.vec.is_empty();
             n.vec.clear();
             return inexact;
         }
-        let inexact = match d.size() {
+        let inexact = match d.len() {
             1 => {
-                let k = d.vec[0].leading_zeros();
-                let d_k = d.vec[0] << k;
+                let k = d[0].leading_zeros();
+                let d_k = d[0] << k;
                 let v = Self::reciprocal_word(d_k);
                 Self::div_n_by_1_inplace(n, d_k, v, k) != 0
             }
             2 => {
                 Self::div_n_by_2_inplace(
                     &mut n.vec,
-                    Self::two_digits_as_ddigit(&d.vec),
+                    Self::two_digits_as_ddigit(d),
                 ) != 0
             }
             size_d => {
-                let e = Self::normalize_dividend(&mut n.vec, &d.vec);
+                let e = Self::normalize_dividend(&mut n.vec, d);
                 let mut q: Vec<Digit> = vec![0; n.vec.len() - size_d + 1];
-                Self::divrem_normalized_dividend(&mut q, &mut n.vec, &d.vec, e);
+                Self::divrem_normalized_dividend(&mut q, &mut n.vec, d, e);
                 let inexact = n.vec[..size_d].iter().any(|&digit| digit != 0);
-                n.vec = q;
+                n.vec.set_digits(q.into());
                 inexact
             }
         };
@@ -917,13 +1042,24 @@ impl Arbi {
 
     /// N <- Q, with Q = N / D rounded as given. Panic on a zero divisor.
     pub(crate) fn divide_assign(n: &mut Self, d: &Self, rounding: Rounding) {
-        let (n_is_neg, d_is_neg) = (n.is_negative(), d.is_negative());
+        Self::divide_assign_digits(n, &d.vec, d.is_negative(), rounding)
+    }
+
+    /// `Arbi::divide_assign()`, for a divisor given by its digits, without
+    /// most significant zero digits, and its sign.
+    pub(crate) fn divide_assign_digits(
+        n: &mut Self,
+        d: &[Digit],
+        d_is_neg: bool,
+        rounding: Rounding,
+    ) {
+        let n_is_neg = n.is_negative();
         let inexact = Self::divide_magnitude_assign(n, d);
-        n.neg = false;
+        n.set_negative(false);
         if inexact && rounding.rounds_magnitude_up(n_is_neg, d_is_neg) {
             *n += 1;
         }
-        n.neg = n_is_neg != d_is_neg && !n.is_zero();
+        n.set_negative(n_is_neg != d_is_neg && !n.is_zero());
     }
 
     /// N <- N - D Q, with Q = N / D rounded as given. Panic on a zero divisor.
@@ -931,11 +1067,11 @@ impl Arbi {
         let (n_is_neg, d_is_neg) = (n.is_negative(), d.is_negative());
         Self::remainder_magnitude_assign(n, d);
         if n.is_zero() {
-            n.neg = false;
+            n.set_negative(false);
             return;
         }
         // N has the remainder for Q rounded towards zero.
-        n.neg = n_is_neg;
+        n.set_negative(n_is_neg);
         if rounding.rounds_magnitude_up(n_is_neg, d_is_neg) {
             // Q is one further from zero... remove one more D Q / |Q|.
             if n_is_neg != d_is_neg {
@@ -959,8 +1095,8 @@ impl Arbi {
         let (n_is_neg, d_is_neg) = (n.is_negative(), d.is_negative());
         let round_up = rounding.rounds_magnitude_up(n_is_neg, d_is_neg);
         // (N, D) <- (|N|, |D|)
-        n.neg = false;
-        d.neg = false;
+        n.set_negative(false);
+        d.set_negative(false);
 
         // Below, (N, D) <- (floor(N / D), N mod D), or, if that remainder is
         // nonzero and `round_up`, (floor(N / D) + 1, D - N mod D).
@@ -968,7 +1104,7 @@ impl Arbi {
         if let Some((n_abs, d_abs)) =
             Self::magnitudes_as_ddigits(&n.vec, &d.vec)
         {
-            let (mut q, mut r) = (n_abs / d_abs, n_abs % d_abs);
+            let (mut q, mut r) = Self::divrem_ddigits(n_abs, d_abs);
             inexact = r != 0;
             if round_up && inexact {
                 q += 1;
@@ -984,7 +1120,7 @@ impl Arbi {
                 n.make_one(false);
             } else {
                 // (0, N)
-                core::mem::swap(&mut n.vec, &mut d.vec);
+                n.vec.swap_digits(&mut d.vec);
                 n.vec.clear();
             }
         } else if d.size() <= 2 {
@@ -1024,23 +1160,23 @@ impl Arbi {
             }
             n.trim();
             // (N, D) <- (D, N mod D)
-            core::mem::swap(&mut n.vec, &mut d.vec);
+            n.vec.swap_digits(&mut d.vec);
             inexact = !d.is_zero();
             if round_up && inexact {
                 // D <- D - N mod D
-                d.neg = true;
+                d.set_negative(true);
                 *d += &*n;
             }
-            n.vec = q;
+            n.vec.set_digits(q.into());
             n.trim();
             if round_up && inexact {
                 *n += 1;
             }
         }
 
-        n.neg = n_is_neg != d_is_neg && !n.is_zero();
+        n.set_negative(n_is_neg != d_is_neg && !n.is_zero());
         // The sign of the dividend, unless Q is one further from zero.
-        d.neg = n_is_neg != (round_up && inexact) && !d.is_zero();
+        d.set_negative(n_is_neg != (round_up && inexact) && !d.is_zero());
     }
 
     pub(crate) fn ddivide(
@@ -1063,9 +1199,10 @@ impl Arbi {
             || size_n < size_d
         {
             q.make_zero(); // |N| < |D| ==> |N| / |D| < 1 ==> Q computes to 0
-            r.vec = n.to_vec(); // Computation (a/b)*b + a%b should equal a ==>
-                                // a%b is a.
-            r.neg = n_is_neg;
+            r.vec.clear();
+            r.vec.extend_from_slice(n); // Computation (a/b)*b + a%b should equal a ==>
+                                        // a%b is a.
+            r.set_negative(n_is_neg);
             return;
         }
 
@@ -1073,8 +1210,9 @@ impl Arbi {
 
         // Unsigned integer division algorithms
         if let Some((n, d)) = Self::magnitudes_as_ddigits(n, d) {
-            q.assign_magnitude_ddigit(n / d);
-            r.assign_magnitude_ddigit(n % d);
+            let (quotient, remainder) = Self::divrem_ddigits(n, d);
+            q.assign_magnitude_ddigit(quotient);
+            r.assign_magnitude_ddigit(remainder);
         } else if size_d == 1 {
             q.vec.resize(size_n, 0);
             Self::ddiv_algo_single(q, r, n, d);
@@ -1092,8 +1230,8 @@ impl Arbi {
             // Self::div_algo_binary(q, r, n, d);
         }
 
-        q.neg = q.size() > 0 && (d_is_neg ^ n_is_neg);
-        r.neg = r.size() > 0 && n_is_neg;
+        q.set_negative(q.size() > 0 && (d_is_neg ^ n_is_neg));
+        r.set_negative(r.size() > 0 && n_is_neg);
     }
 
     pub(crate) fn fddivide(
@@ -1152,7 +1290,16 @@ impl Arbi {
 impl Div<Arbi> for Arbi {
     type Output = Arbi;
 
+    #[inline]
     fn div(mut self, rhs: Arbi) -> Arbi {
+        if let Some(small) = Arbi::divrem_inline(
+            &self,
+            &rhs,
+            false,
+            self.is_negative() != rhs.is_negative(),
+        ) {
+            return small;
+        }
         Arbi::divide_assign(&mut self, &rhs, Rounding::Trunc);
         self
     }
@@ -1162,7 +1309,16 @@ impl Div<Arbi> for Arbi {
 impl<'a> Div<&'a Arbi> for Arbi {
     type Output = Arbi;
 
+    #[inline]
     fn div(mut self, rhs: &'a Arbi) -> Arbi {
+        if let Some(small) = Arbi::divrem_inline(
+            &self,
+            rhs,
+            false,
+            self.is_negative() != rhs.is_negative(),
+        ) {
+            return small;
+        }
         Arbi::divide_assign(&mut self, rhs, Rounding::Trunc);
         self
     }
@@ -1195,7 +1351,13 @@ impl<'a> DivAssign<&'a Arbi> for Arbi {
 impl Rem<Arbi> for Arbi {
     type Output = Arbi;
 
+    #[inline]
     fn rem(mut self, rhs: Arbi) -> Arbi {
+        if let Some(small) =
+            Arbi::divrem_inline(&self, &rhs, true, self.is_negative())
+        {
+            return small;
+        }
         Arbi::remainder_assign(&mut self, &rhs, Rounding::Trunc);
         self
     }
@@ -1205,7 +1367,13 @@ impl Rem<Arbi> for Arbi {
 impl<'a> Rem<&'a Arbi> for Arbi {
     type Output = Arbi;
 
+    #[inline]
     fn rem(mut self, rhs: &'a Arbi) -> Arbi {
+        if let Some(small) =
+            Arbi::divrem_inline(&self, rhs, true, self.is_negative())
+        {
+            return small;
+        }
         Arbi::remainder_assign(&mut self, rhs, Rounding::Trunc);
         self
     }
@@ -1691,7 +1859,10 @@ mod test_operand_sizes {
                         assert_eq!(&(&n / &d) * &d + &expected, n);
 
                         let mut assigned = n.clone();
-                        assigned.vec.reserve_exact(capacity - assigned.size());
+                        assigned
+                            .vec
+                            .try_reserve_exact(capacity - assigned.size())
+                            .unwrap();
                         let before = assigned.capacity();
                         assigned %= &d;
                         assert_eq!(assigned, expected);
@@ -1777,6 +1948,32 @@ mod test_operand_sizes {
     #[should_panic(expected = "Division by zero attempt.")]
     fn remainder_of_long_dividend_by_zero_panics() {
         let _ = -(Arbi::one() << (5 * Digit::BITS as usize)) % Arbi::zero();
+    }
+
+    #[test]
+    #[should_panic(expected = "Division by zero attempt.")]
+    fn quotient_of_short_dividend_ref_by_zero_ref_panics() {
+        let _ = &Arbi::from(5) / &Arbi::zero();
+    }
+
+    #[test]
+    #[should_panic(expected = "Division by zero attempt.")]
+    fn remainder_of_short_dividend_ref_by_zero_ref_panics() {
+        let _ = &Arbi::from(-5) % &Arbi::zero();
+    }
+
+    #[test]
+    #[should_panic(expected = "Division by zero attempt.")]
+    fn quotient_of_long_dividend_ref_by_zero_ref_panics() {
+        let n = Arbi::one() << (5 * Digit::BITS as usize);
+        let _ = &n / &Arbi::zero();
+    }
+
+    #[test]
+    #[should_panic(expected = "Division by zero attempt.")]
+    fn remainder_of_long_dividend_ref_by_zero_ref_panics() {
+        let n = Arbi::one() << (5 * Digit::BITS as usize);
+        let _ = &n % &Arbi::zero();
     }
 }
 
@@ -2162,24 +2359,9 @@ macro_rules! impl_arbi_div_for_primitive {
 impl Div<$signed_type> for Arbi {
     type Output = Self;
     #[allow(unused_comparisons)]
-    fn div(self, other: $signed_type) -> Self {
-        match other.to_digits() {
-            None => panic!("Division by zero attempt."),
-            Some(v) => {
-                let v_len: usize = length_digits(&v);
-                let mut quo = Arbi::zero();
-                let mut rem = Arbi::zero();
-                Self::ddivide(
-                    &mut quo,
-                    &mut rem,
-                    &self.vec,
-                    &v[..v_len],
-                    self.is_negative(),
-                    other < 0,
-                );
-                quo
-            }
-        }
+    fn div(mut self, other: $signed_type) -> Self {
+        self /= other;
+        self
     }
 }
 
@@ -2217,17 +2399,12 @@ impl DivAssign<$signed_type> for Arbi {
             None => panic!("Division by zero attempt."),
             Some(v) => {
                 let v_len: usize = length_digits(&v);
-                let mut quo = Arbi::zero();
-                let mut rem = Arbi::zero();
-                Self::ddivide(
-                    &mut quo,
-                    &mut rem,
-                    &self.vec,
+                Self::divide_assign_digits(
+                    self,
                     &v[..v_len],
-                    self.is_negative(),
                     other < 0,
+                    Rounding::Trunc,
                 );
-                *self = quo;
             }
         }
     }

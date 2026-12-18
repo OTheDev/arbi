@@ -1,6 +1,6 @@
+use crate::digits::Digits;
 use crate::uints::UnsignedUtilities;
 use crate::{Arbi, BitCount, Digit};
-use alloc::vec::Vec;
 
 impl Arbi {
     /// Maximum capacity for the internal vector of digits.
@@ -24,12 +24,15 @@ impl Arbi {
     /// Returns the total number of elements the internal digit vector can hold
     /// without reallocating.
     ///
+    /// This is never zero, as an integer that has not allocated dynamic
+    /// memory has capacity for the digits of a small integer on the stack.
+    ///
     /// # Examples
     /// ```
     /// use arbi::{Arbi, Assign};
     ///
-    /// let zero = Arbi::zero();
-    /// assert_eq!(zero.capacity(), 0);
+    /// let zero = Arbi::zero(); // no memory allocation
+    /// assert!(zero.capacity() > 0);
     ///
     /// let mut b = Arbi::with_capacity(10);
     /// assert_eq!(b.capacity(), 10);
@@ -52,8 +55,11 @@ impl Arbi {
     /// ```
     /// use arbi::{Arbi, BitCount, Digit};
     ///
-    /// let zero = Arbi::zero();
-    /// assert_eq!(zero.capacity_bits(), 0);
+    /// let zero = Arbi::zero(); // no memory allocation
+    /// assert_eq!(
+    ///     zero.capacity_bits(),
+    ///     zero.capacity() as BitCount * Digit::BITS as BitCount
+    /// );
     ///
     /// let a = Arbi::with_capacity_bits(Digit::BITS as BitCount);
     /// assert!(a.capacity_bits() >= Digit::BITS as BitCount);
@@ -70,6 +76,10 @@ impl Arbi {
     /// terms of [`Digit`]s.
     ///
     /// The integer's value will be `0`.
+    ///
+    /// No memory allocation occurs if `capacity` is less than or equal to
+    /// the capacity of an integer that has not allocated dynamic memory
+    /// (see [`Arbi::capacity()`]).
     ///
     /// # Examples
     /// ```
@@ -93,10 +103,7 @@ impl Arbi {
     /// failure.
     #[inline(always)]
     pub fn with_capacity(capacity: usize) -> Self {
-        Arbi {
-            vec: Vec::with_capacity(capacity),
-            neg: false,
-        }
+        Arbi::from_parts(Digits::with_capacity(capacity), false)
     }
 
     /// Construct a new `Arbi` integer with at least the specified capacity, in
@@ -108,15 +115,15 @@ impl Arbi {
     /// ```
     /// use arbi::{Arbi, BitCount, Digit};
     ///
-    /// let a = Arbi::with_capacity_bits(Digit::BITS as BitCount - 1);
-    /// assert_eq!(a.capacity(), 1);
+    /// let a = Arbi::with_capacity_bits(9 * Digit::BITS as BitCount - 1);
+    /// assert_eq!(a.capacity(), 9);
     /// assert_eq!(a, 0);
     ///
-    /// let a = Arbi::with_capacity_bits(Digit::BITS as BitCount);
-    /// assert_eq!(a.capacity(), 1);
+    /// let a = Arbi::with_capacity_bits(9 * Digit::BITS as BitCount);
+    /// assert_eq!(a.capacity(), 9);
     ///
-    /// let a = Arbi::with_capacity_bits(Digit::BITS as BitCount + 1);
-    /// assert_eq!(a.capacity(), 2);
+    /// let a = Arbi::with_capacity_bits(9 * Digit::BITS as BitCount + 1);
+    /// assert_eq!(a.capacity(), 10);
     /// ```
     ///
     /// Panics if the new capacity in bits exceeds `Arbi::MAX_BITS` bits:
@@ -142,9 +149,6 @@ impl Arbi {
             panic!("New capacity exceeds `isize::MAX` bytes");
         }
 
-        Arbi {
-            vec: Vec::with_capacity(cap as usize),
-            neg: false,
-        }
+        Arbi::from_parts(Digits::with_capacity(cap as usize), false)
     }
 }

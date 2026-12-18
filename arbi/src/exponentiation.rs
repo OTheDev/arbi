@@ -1,4 +1,5 @@
 use crate::comparisons::s_size;
+use crate::digits::Digits;
 use crate::ops::mul::impls::{s_mul_general, s_mul_gradeschool};
 use crate::ops::mul::square::{s_square, s_square_quadratic};
 use crate::ops::mul::{scratch_size, square_scratch_size};
@@ -352,7 +353,7 @@ impl Arbi {
         } else {
             Self::exponentiation_of_even(a, e)
         };
-        x.neg = a.is_negative() && e & 1 != 0;
+        x.set_negative(a.is_negative() && e & 1 != 0);
         x
     }
 
@@ -604,15 +605,17 @@ impl Arbi {
     /// Return the nonnegative integer with `digits` with capacity for
     /// `reserve` more digits.
     fn from_slice_reserving(digits: &[Digit], reserve: usize) -> Arbi {
-        let mut vec = Vec::new();
+        let mut vec = Digits::new();
         Self::reserve_exact_or_panic(&mut vec, digits.len() + reserve);
         vec.extend_from_slice(digits);
-        Arbi::from_digits(vec, false)
+        let mut x = Arbi::from_parts(vec, false);
+        x.trim();
+        x
     }
 
     /// Reserve capacity for exactly `additional` more digits or panic if
     /// that memory cannot be allocated.
-    fn reserve_exact_or_panic(vec: &mut Vec<Digit>, additional: usize) {
+    fn reserve_exact_or_panic(vec: &mut Digits, additional: usize) {
         if vec.try_reserve_exact(additional).is_err() {
             panic!(
                 "This exponentiation operation will require more memory than \

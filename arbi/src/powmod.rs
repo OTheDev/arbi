@@ -1021,7 +1021,7 @@ pub(crate) fn s_rem_padded(u: &[Digit], v: &[Digit]) -> Vec<Digit> {
     let mut r = Arbi::zero();
     Arbi::ddivide(&mut q, &mut r, u, v, false, false);
     r.vec.resize(v.len(), 0);
-    r.vec
+    r.vec.into()
 }
 
 /// Return a^e mod N (trimmed)
@@ -1369,7 +1369,7 @@ mod tests {
                 assert!(x.size() <= w);
                 let mut product = (&b * &x).vec;
                 product.truncate(w);
-                assert_eq!(Arbi::from_digits(product, false), 1);
+                assert_eq!(Arbi::from_digits(product.to_vec(), false), 1);
             }
         }
     }

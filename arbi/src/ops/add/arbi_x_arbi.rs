@@ -12,8 +12,9 @@ use core::ops::{Add, AddAssign, Sub, SubAssign};
 /// assert_eq!(a, -1358023);
 /// ```
 impl<'a> AddAssign<&'a Arbi> for Arbi {
+    #[inline]
     fn add_assign(&mut self, other: &'a Arbi) {
-        self.iadd(other);
+        self.iadd(other, false);
     }
 }
 
@@ -28,6 +29,7 @@ impl<'a> AddAssign<&'a Arbi> for Arbi {
 /// assert_eq!(a, -1358023);
 /// ```
 impl AddAssign<Arbi> for Arbi {
+    #[inline]
     fn add_assign(&mut self, mut other: Self) {
         if other.capacity() > self.capacity() {
             core::mem::swap(self, &mut other);
@@ -48,7 +50,11 @@ impl AddAssign<Arbi> for Arbi {
 /// ```
 impl Add<Arbi> for Arbi {
     type Output = Self;
+    #[inline]
     fn add(mut self, other: Self) -> Self {
+        if let Some(result) = Arbi::add_inline(&self, &other, false) {
+            return result;
+        }
         self += other;
         self
     }
@@ -66,7 +72,11 @@ impl Add<Arbi> for Arbi {
 /// ```
 impl<'a> Add<&'a Arbi> for Arbi {
     type Output = Self;
+    #[inline]
     fn add(mut self, other: &'a Arbi) -> Self {
+        if let Some(result) = Arbi::add_inline(&self, other, false) {
+            return result;
+        }
         self += other;
         self
     }
@@ -95,7 +105,11 @@ impl<'a> Add<&'a Arbi> for Arbi {
 /// ```
 impl Add<Arbi> for &Arbi {
     type Output = Arbi;
+    #[inline]
     fn add(self, mut other: Arbi) -> Arbi {
+        if let Some(result) = Arbi::add_inline(self, &other, false) {
+            return result;
+        }
         other += self;
         other
     }
@@ -113,16 +127,9 @@ impl Add<Arbi> for &Arbi {
 /// ```
 impl<'b> Add<&'b Arbi> for &Arbi {
     type Output = Arbi;
+    #[inline]
     fn add(self, other: &'b Arbi) -> Arbi {
-        let mut ret;
-        if self.size() <= other.size() {
-            ret = Arbi::with_capacity_and_copy(other.size() + 1, other);
-            ret += self;
-        } else {
-            ret = Arbi::with_capacity_and_copy(self.size() + 1, self);
-            ret += other;
-        }
-        ret
+        Arbi::add_ref(self, other, false)
     }
 }
 
@@ -137,8 +144,9 @@ impl<'b> Add<&'b Arbi> for &Arbi {
 /// assert_eq!(a, -1111111);
 /// ```
 impl<'a> SubAssign<&'a Arbi> for Arbi {
+    #[inline]
     fn sub_assign(&mut self, other: &'a Arbi) {
-        self.isub(other);
+        self.iadd(other, true);
     }
 }
 
@@ -153,6 +161,7 @@ impl<'a> SubAssign<&'a Arbi> for Arbi {
 /// assert_eq!(a, -1111111);
 /// ```
 impl SubAssign for Arbi {
+    #[inline]
     fn sub_assign(&mut self, mut other: Self) {
         if self.capacity() >= other.capacity() {
             *self -= &other;
@@ -179,7 +188,11 @@ impl SubAssign for Arbi {
 /// ```
 impl Sub<Arbi> for Arbi {
     type Output = Self;
+    #[inline]
     fn sub(mut self, other: Self) -> Self {
+        if let Some(result) = Arbi::add_inline(&self, &other, true) {
+            return result;
+        }
         self -= other;
         self
     }
@@ -199,7 +212,11 @@ impl Sub<Arbi> for Arbi {
 /// ```
 impl<'a> Sub<&'a Arbi> for Arbi {
     type Output = Self;
+    #[inline]
     fn sub(mut self, other: &'a Arbi) -> Self {
+        if let Some(result) = Arbi::add_inline(&self, other, true) {
+            return result;
+        }
         self -= other;
         self
     }
@@ -227,7 +244,11 @@ impl<'a> Sub<&'a Arbi> for Arbi {
 /// ```
 impl Sub<Arbi> for &Arbi {
     type Output = Arbi;
+    #[inline]
     fn sub(self, mut other: Arbi) -> Arbi {
+        if let Some(result) = Arbi::add_inline(self, &other, true) {
+            return result;
+        }
         // a - b = -(b - a)
         other -= self;
         other.negate_mut();
@@ -247,17 +268,8 @@ impl Sub<Arbi> for &Arbi {
 /// ```
 impl<'b> Sub<&'b Arbi> for &Arbi {
     type Output = Arbi;
+    #[inline]
     fn sub(self, other: &'b Arbi) -> Arbi {
-        let mut ret;
-        if self.size() <= other.size() {
-            // -(other - self) = self - other
-            ret = Arbi::with_capacity_and_copy(other.size(), other);
-            ret -= self;
-            ret.negate_mut();
-        } else {
-            ret = Arbi::with_capacity_and_copy(self.size(), self);
-            ret -= other;
-        }
-        ret
+        Arbi::add_ref(self, other, true)
     }
 }

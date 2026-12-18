@@ -1,9 +1,10 @@
+use crate::digits::DigitBuf;
 use crate::from_string::{configs::BASE_MBS, BaseMbs, ParseError};
-use crate::{Arbi, Base, Digit, Pow};
+use crate::{Arbi, Base, DDigit, Digit, Pow};
 use alloc::vec::Vec;
 
 /// Applies when the base is not a power of two. Cutoff unit is in "batch"es.
-/// See `assign_str_radix_algo_generic` for meaning of a "batch".
+/// See `str_radix_algo_generic` for meaning of a "batch".
 ///
 /// Determined empirically via `tune_divide_and_conquer_cutoff` below. Revisit
 /// each time multiplication code becomes faster.
@@ -150,23 +151,14 @@ impl Arbi {
         #[cfg(debug_assertions)]
         let initial_capacity = self.vec.capacity();
 
-        self.neg = has_minus_sign;
+        self.set_negative(has_minus_sign);
 
-        if base_value.is_power_of_two() {
-            self.assign_str_radix_algo_pow2(base_digits, base_value)?
-        } else if base_digits.len()
-            <= BASE_MBS[base_value as usize].mbs
-                * FROM_STR_DIVIDE_AND_CONQUER_CUTOFF
+        if let Err(error) =
+            Self::extend_with_str_radix(&mut self.vec, base_digits, base_value)
         {
-            self.assign_str_radix_algo_generic(base_digits, base_value)?
-        } else {
-            let magnitude = Self::from_str_radix_algo_divide_and_conquer(
-                base_digits,
-                base_value,
-                FROM_STR_DIVIDE_AND_CONQUER_CUTOFF,
-            )?;
-            // Copy, not move; use `self`s existing reserved memory.
-            self.vec.extend_from_slice(&magnitude.vec);
+            // Not a negative zero nor digits of only part of the string
+            self.make_zero();
+            return Err(error);
         }
 
         #[cfg(debug_assertions)]
@@ -180,8 +172,31 @@ impl Arbi {
         Ok(())
     }
 
-    fn assign_str_radix_algo_pow2(
-        &mut self,
+    pub(crate) fn extend_with_str_radix<V: DigitBuf>(
+        digits: &mut V,
+        base_digits: &[u8],
+        base: u32,
+    ) -> Result<(), ParseError> {
+        if base.is_power_of_two() {
+            Self::str_radix_algo_pow2(digits, base_digits, base)
+        } else if base_digits.len()
+            <= BASE_MBS[base as usize].mbs * FROM_STR_DIVIDE_AND_CONQUER_CUTOFF
+        {
+            Self::str_radix_algo_generic(digits, base_digits, base)
+        } else {
+            let magnitude = Self::from_str_radix_algo_divide_and_conquer(
+                base_digits,
+                base,
+                FROM_STR_DIVIDE_AND_CONQUER_CUTOFF,
+            )?;
+            // Copy, not move; use `self`s existing reserved memory.
+            digits.extend_from_slice(&magnitude.vec);
+            Ok(())
+        }
+    }
+
+    fn str_radix_algo_pow2<V: DigitBuf>(
+        digits: &mut V,
         base_digits: &[u8],
         base: u32,
     ) -> Result<(), ParseError> {
@@ -200,7 +215,7 @@ impl Arbi {
             digit |= base_digit << shift;
             shift += bits_in_base_digit;
             if Digit::BITS <= shift {
-                self.vec.push(digit);
+                digits.push(digit);
                 shift -= Digit::BITS;
                 /*
                     On Digit::BITS == shift, digit is simply reset to 0.
@@ -212,7 +227,7 @@ impl Arbi {
             }
         }
         if digit != 0 {
-            self.vec.push(digit);
+            digits.push(digit);
         }
 
         Ok(())
@@ -261,7 +276,7 @@ impl Arbi {
         for s in base_digits.rchunks(piece_len) {
             let mut val = Arbi::zero();
             val.vec.reserve(s.len() / mbs + 1);
-            val.assign_str_radix_algo_generic(s, base)?;
+            Self::str_radix_algo_generic(&mut val.vec, s, base)?;
             l.push(val);
         }
         let m = l.len();
@@ -299,8 +314,8 @@ impl Arbi {
     ///
     /// `self` assumed to be zero on entry. Leading zeros in the string are
     /// permitted.
-    fn assign_str_radix_algo_generic(
-        &mut self,
+    fn str_radix_algo_generic<V: DigitBuf>(
+        digits: &mut V,
         base_digits: &[u8],
         base: u32,
     ) -> Result<(), ParseError> {
@@ -327,7 +342,7 @@ impl Arbi {
                     None => return Err(ParseError::InvalidDigit),
                 }
             }
-            self.vec.push(batch);
+            digits.push(batch);
         }
 
         /* Process remaining full-size chunks */
@@ -345,10 +360,20 @@ impl Arbi {
                     None => return Err(ParseError::InvalidDigit),
                 }
             }
-            Self::imul1add1(self, base_pow_mbs, Some(batch));
+            // digits <- digits * base^mbs + batch
+            let mut carry = batch;
+            for digit in digits.iter_mut() {
+                let t = (*digit as DDigit) * (base_pow_mbs as DDigit)
+                    + (carry as DDigit);
+                carry = (t >> Digit::BITS) as Digit;
+                *digit = t as Digit;
+            }
+            if carry != 0 {
+                digits.push(carry);
+            }
         }
 
-        self.trim();
+        digits.trim();
 
         Ok(())
     }
@@ -595,7 +620,7 @@ mod tests {
     /// Quadratic algorithm; leading zeros permitted on string
     fn quadratic(base_digits: &[u8], base: u32) -> Result<Arbi, ParseError> {
         let mut x = Arbi::zero();
-        x.assign_str_radix_algo_generic(base_digits, base)?;
+        Arbi::str_radix_algo_generic(&mut x.vec, base_digits, base)?;
         Ok(x)
     }
 
@@ -763,6 +788,22 @@ mod tests {
                     Arbi::from_str_radix(&bad, base),
                     Err(ParseError::InvalidDigit)
                 ));
+            }
+        }
+    }
+
+    #[test]
+    fn value_is_zero_after_an_invalid_digit() {
+        for s in ["-z", "-12z", "12z", "-123456789012345678901234567890z"] {
+            for base in [10, 16] {
+                let mut x = Arbi::from(-7);
+                assert!(matches!(
+                    x.assign_str_radix(s, base),
+                    Err(ParseError::InvalidDigit)
+                ));
+                assert!(x.is_zero());
+                assert!(!x.is_negative());
+                assert_eq!(x, Arbi::zero());
             }
         }
     }

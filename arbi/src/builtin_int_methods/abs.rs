@@ -14,7 +14,7 @@ impl Arbi {
     /// \\( O(1) \\)
     #[inline(always)]
     pub fn abs(mut self) -> Arbi {
-        if self.neg {
+        if self.is_negative() {
             self.negate_mut();
         }
         self
@@ -34,8 +34,8 @@ impl Arbi {
     /// \\( O(1) \\)
     #[inline(always)]
     pub fn abs_mut(&mut self) {
-        if self.neg {
-            self.neg = false;
+        if self.is_negative() {
+            self.set_negative(false);
         }
     }
 
@@ -53,7 +53,7 @@ impl Arbi {
     #[inline(always)]
     pub fn abs_ref(&self) -> Arbi {
         let mut ret = self.clone();
-        if self.neg {
+        if self.is_negative() {
             ret.negate_mut();
         }
         ret

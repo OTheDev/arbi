@@ -14,17 +14,17 @@ impl Assign<$signed> for Arbi {
 
         let mut uvalue: UnsignedT = match value {
             0 => {
-                self.neg = false;
+                self.set_negative(false);
                 self.vec.clear();
                 return;
             }
             #[allow(unused_comparisons)]
             x if x < 0 => {
-                self.neg = true;
+                self.set_negative(true);
                 (0 as UnsignedT).wrapping_sub(value as UnsignedT)
             }
             _ => {
-                self.neg = false;
+                self.set_negative(false);
                 value as UnsignedT
             }
         };

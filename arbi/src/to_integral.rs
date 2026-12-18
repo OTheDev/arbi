@@ -46,12 +46,19 @@ impl Arbi {
     /// assert_eq!(z, i32::MIN as i16);
     /// assert_eq!(i16::from(&x), i32::MIN as i16);
     /// ```
+    #[inline]
     pub fn $to_unchecked(&self) -> $t {
         type TargetT = $t;
 
-        if self.size() == 0 {
-            return 0;
-        }
+        let inline;
+        let digits: &[Digit] = match self.vec.as_inline() {
+            Some(ddigit) => {
+                inline = [ddigit as Digit, (ddigit >> Digit::BITS) as Digit];
+                &inline
+            }
+            None if self.vec.is_empty() => return 0,
+            None => &self.vec,
+        };
 
         const T_BITS: usize = TargetT::BITS as usize;
         const T_IS_SIGNED: bool = TargetT::IS_SIGNED;
@@ -62,17 +69,17 @@ impl Arbi {
         if T_BITS_IS_GT_DIGIT_BITS {
             const MAX_DIGITS_FOR_T: usize =
                 div_ceil_usize(T_BITS, Digit::BITS as usize);
-            let n_digits: usize = self.size().min(MAX_DIGITS_FOR_T);
+            let n_digits: usize = digits.len().min(MAX_DIGITS_FOR_T);
 
             for i in (0..n_digits).rev() {
                 ret = if T_BITS_IS_GT_DIGIT_BITS {
-                    (ret.shl(Digit::BITS)) | self.vec[i] as TargetT // shl() used for MSRV
+                    (ret.shl(Digit::BITS)) | digits[i] as TargetT // shl() used for MSRV
                 } else {
-                    (ret.shl(Digit::BITS) as Digit | self.vec[i]) as TargetT // shl() used for MSRV
+                    (ret.shl(Digit::BITS) as Digit | digits[i]) as TargetT // shl() used for MSRV
                 };
             }
         } else {
-            ret = self.vec[0] as TargetT;
+            ret = digits[0] as TargetT;
         }
 
         if T_IS_SIGNED {

@@ -16,7 +16,7 @@ impl Arbi {
             }
         }
         self.vec.to_twos_complement(ByteOrder::Le);
-        self.neg = true;
+        self.set_negative(true);
         self.trim();
         self
     }

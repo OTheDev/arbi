@@ -1,3 +1,4 @@
+use crate::ops::bit::impls::BitwiseOp;
 use crate::Arbi;
 use core::ops::{
     BitAnd, BitAndAssign, BitOr, BitOrAssign, BitXor, BitXorAssign, Not,
@@ -33,10 +34,12 @@ impl<'a> BitAnd<&'a Arbi> for Arbi {
 /// \\]
 impl<'a> BitAnd<&'a Arbi> for &Arbi {
     type Output = Arbi;
+    #[inline]
     fn bitand(self, rhs: &'a Arbi) -> Self::Output {
-        let mut ret = Arbi::zero();
-        ret.assign_bitwise_and(self, rhs);
-        ret
+        match Arbi::bitwise_op_inline(self, rhs, BitwiseOp::And) {
+            Some(ret) => ret,
+            None => Arbi::bitwise_op_ref(self, rhs, BitwiseOp::And),
+        }
     }
 }
 
@@ -87,10 +90,12 @@ impl<'a> BitOr<&'a Arbi> for Arbi {
 /// \\]
 impl<'a> BitOr<&'a Arbi> for &Arbi {
     type Output = Arbi;
+    #[inline]
     fn bitor(self, rhs: &'a Arbi) -> Self::Output {
-        let mut ret = Arbi::zero();
-        ret.assign_bitwise_ior(self, rhs);
-        ret
+        match Arbi::bitwise_op_inline(self, rhs, BitwiseOp::Ior) {
+            Some(ret) => ret,
+            None => Arbi::bitwise_op_ref(self, rhs, BitwiseOp::Ior),
+        }
     }
 }
 
@@ -142,10 +147,12 @@ impl<'a> BitXor<&'a Arbi> for Arbi {
 /// \\]
 impl<'a> BitXor<&'a Arbi> for &Arbi {
     type Output = Arbi;
+    #[inline]
     fn bitxor(self, rhs: &'a Arbi) -> Self::Output {
-        let mut ret = Arbi::zero();
-        ret.assign_bitwise_xor(self, rhs);
-        ret
+        match Arbi::bitwise_op_inline(self, rhs, BitwiseOp::Xor) {
+            Some(ret) => ret,
+            None => Arbi::bitwise_op_ref(self, rhs, BitwiseOp::Xor),
+        }
     }
 }
 

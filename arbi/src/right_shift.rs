@@ -1,7 +1,7 @@
+use crate::digits::{DigitBuf, Digits};
 use crate::macros::for_all_ints;
 use crate::ops::shr::impls::s_ishr;
-use crate::{Arbi, BitCount, Digit};
-use alloc::vec::Vec;
+use crate::{Arbi, BitCount, Digit, Vec};
 use core::ops::{Shr, ShrAssign};
 
 impl Arbi {
@@ -33,6 +33,10 @@ impl Arbi {
     }
 
     pub(crate) fn arithmetic_rshift(&mut self, bits: BitCount) {
+        if let Some(digits) = Self::arithmetic_rshift_inline(self, bits) {
+            self.vec.assign_three(digits);
+            return;
+        }
         let dig_shift: usize = (bits / Digit::BITS as BitCount)
             .try_into()
             .unwrap_or(usize::MAX);
@@ -102,7 +106,7 @@ impl Arbi {
             Self::increment_magnitude(&mut self.vec);
         }
 
-        self.neg = is_neg;
+        self.set_negative(is_neg);
         self.trim();
     }
 
@@ -119,7 +123,7 @@ impl Arbi {
     }
 
     /// Add 1 to magnitude
-    fn increment_magnitude(vec: &mut Vec<Digit>) {
+    fn increment_magnitude<V: DigitBuf>(vec: &mut V) {
         let mut carry: Digit = 1;
         for digit in vec.iter_mut() {
             *digit = digit.wrapping_add(carry);
@@ -137,7 +141,11 @@ impl Arbi {
     /// last digit (0 possible), which is returned.
     ///
     /// 0 < e < Digit::BITS.
-    fn extend_with_shr(to: &mut Vec<Digit>, x: &[Digit], e: u32) -> Digit {
+    fn extend_with_shr(
+        to: &mut impl Extend<Digit>,
+        x: &[Digit],
+        e: u32,
+    ) -> Digit {
         debug_assert!(e > 0 && e < Digit::BITS);
         let compl_e = Digit::BITS - e;
         let mut carry: Digit = x[0] >> e;
@@ -149,37 +157,111 @@ impl Arbi {
         carry
     }
 
+    /// Digits of floor(x / 2^e), plus one if `round_up`, are pushed/extended
+    /// onto `to`, an empty buffer.
+    ///
+    /// `to` will not have a MSD that is zero.
+    ///
+    /// 0 <= e < Digit::BITS.
+    #[inline(always)]
+    fn extend_with_rshifted<V: DigitBuf>(
+        to: &mut V,
+        x: &[Digit],
+        e: u32,
+        round_up: bool,
+    ) {
+        if e == 0 {
+            to.extend_from_slice(x);
+        } else {
+            let top = Self::extend_with_shr(to, x, e);
+            if top != 0 {
+                to.push(top);
+            }
+        }
+        if round_up {
+            Self::increment_magnitude(to);
+        }
+    }
+
+    /// Return the three digits (least significant first) of
+    /// |floor(x / 2^{bits})|, if |x| is stored inline with at most two digits
+    /// and `bits` is less than the width of a double digit. The sign of the
+    /// result is that of x.
+    #[inline(always)]
+    fn arithmetic_rshift_inline(
+        x: &Self,
+        bits: BitCount,
+    ) -> Option<[Digit; 3]> {
+        let magnitude = x.vec.as_inline()?;
+        if bits >= 2 * Digit::BITS as BitCount {
+            return None;
+        }
+        let bits = bits as u32;
+        if bits < Digit::BITS {
+            let (x_0, x_1) =
+                (magnitude as Digit, (magnitude >> Digit::BITS) as Digit);
+            let rest = Digit::BITS - 1 - bits;
+            let round_up = x.is_negative() && (x_0 << 1 << rest) != 0;
+            let (low, carry) = ((x_0 >> bits) | (x_1 << 1 << rest))
+                .overflowing_add(round_up as Digit);
+            return Some([low, (x_1 >> bits) + carry as Digit, 0]);
+        }
+        let mut shifted = magnitude >> bits;
+        // Round towards neg inf
+        if x.is_negative() && (shifted << bits) != magnitude {
+            shifted += 1;
+        }
+        Some([shifted as Digit, (shifted >> Digit::BITS) as Digit, 0])
+    }
+
     /// Returns floor(x / (2 ** bits)), allocated once at its final size.
+    #[inline]
     pub(crate) fn arithmetic_rshift_ref(x: &Self, bits: BitCount) -> Self {
+        if let Some(digits) = Self::arithmetic_rshift_inline(x, bits) {
+            return Self::from_parts(
+                Digits::from_three(digits),
+                x.is_negative(),
+            );
+        }
+        Self::arithmetic_rshift_ref_general(x, bits)
+    }
+
+    fn arithmetic_rshift_ref_general(x: &Self, bits: BitCount) -> Self {
+        let (digits, neg): (&[Digit], bool) = (&x.vec, x.is_negative());
         let dig_shift: usize = (bits / Digit::BITS as BitCount)
             .try_into()
             .unwrap_or(usize::MAX);
         let bit_shift = (bits % Digit::BITS as BitCount) as u32;
-        if dig_shift >= x.size() {
-            return if x.is_negative() {
-                Self::neg_one()
-            } else {
-                Self::zero()
-            };
+        if dig_shift >= digits.len() {
+            return if neg { Self::neg_one() } else { Self::zero() };
         }
 
-        let src = &x.vec[dig_shift..];
-        let mut vec: Vec<Digit> = Vec::with_capacity(src.len());
-        if bit_shift == 0 {
-            vec.extend_from_slice(src);
-        } else {
-            let top = Self::extend_with_shr(&mut vec, src, bit_shift);
-            if top != 0 {
-                vec.push(top);
-            }
+        let src = &digits[dig_shift..];
+        // Round towards neg inf
+        let round_up =
+            neg && Self::rshift_is_inexact(digits, dig_shift, bit_shift);
+        if src.len() <= Digits::INLINE_CAPACITY {
+            return Self::rshifted_inline(src, neg, bit_shift, round_up);
         }
-        if x.is_negative()
-            && Self::rshift_is_inexact(&x.vec, dig_shift, bit_shift)
-        {
-            Self::increment_magnitude(&mut vec);
+        let mut vec = Vec::with_capacity(src.len());
+        Self::extend_with_rshifted(&mut vec, src, bit_shift, round_up);
+        let neg = neg && !vec.is_empty();
+        Self {
+            vec: Digits::on_heap(vec, neg),
         }
-        let neg = x.neg && !vec.is_empty();
-        Self { vec, neg }
+    }
+
+    #[inline(never)]
+    fn rshifted_inline(
+        src: &[Digit],
+        neg: bool,
+        bit_shift: u32,
+        round_up: bool,
+    ) -> Self {
+        let mut ret = Self::zero();
+        Self::extend_with_rshifted(&mut ret.vec, src, bit_shift, round_up);
+        ret.set_negative(neg && !ret.vec.is_empty());
+        ret
     }
 }
 
@@ -238,6 +320,7 @@ macro_rules! impl_shr_integral {
 impl Shr<$bitcount> for &Arbi {
     type Output = Arbi;
     #[allow(unused_comparisons)]
+    #[inline]
     fn shr(self, rhs: $bitcount) -> Arbi {
         assert!(rhs >= 0, "Only nonnegative shifts are supported");
         Arbi::arithmetic_rshift_ref(self, rhs.try_into().unwrap_or(BitCount::MAX))
@@ -255,7 +338,15 @@ impl<'a> Shr<&'a $bitcount> for &Arbi {
 /// See, for example, [`impl Shr<u32> for &Arbi`](#impl-Shr<u32>-for-%26Arbi).
 impl Shr<$bitcount> for Arbi {
     type Output = Arbi;
+    #[allow(unused_comparisons)]
     fn shr(mut self, rhs: $bitcount) -> Arbi {
+        assert!(rhs >= 0, "Only nonnegative shifts are supported");
+        if let Some(digits) = Arbi::arithmetic_rshift_inline(
+            &self,
+            rhs.try_into().unwrap_or(BitCount::MAX),
+        ) {
+            return Arbi::from_parts(Digits::from_three(digits), self.is_negative());
+        }
         self >>= rhs;
         self
     }

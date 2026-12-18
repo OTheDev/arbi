@@ -40,7 +40,7 @@ impl Arbi {
     pub(crate) fn as_arbi_like_view(&self) -> ArbiLikeView<'_> {
         ArbiLikeView {
             vec: &self.vec,
-            neg: self.neg,
+            neg: self.is_negative(),
         }
     }
 }

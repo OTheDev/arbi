@@ -9,6 +9,7 @@ extern crate alloc;
 extern crate test;
 
 use alloc::vec::Vec;
+use digits::Digits;
 
 mod assign;
 mod assign_double;
@@ -21,6 +22,7 @@ mod capacity;
 mod comparisons;
 mod comparisons_double;
 mod comparisons_integral;
+mod digits;
 mod division;
 // TODO: fix overindented
 #[allow(unknown_lints)]
@@ -130,11 +132,17 @@ type SQDigit = i128;
 ///
 /// # Internal Representation
 /// The internal representation of an `Arbi` integer consists of a boolean field
-/// encoding whether or not the integer is negative, as well as a [`Vec`] of
+/// encoding whether or not the integer is negative, as well as a sequence of
 /// [`Digit`]s (an unsigned integer type) encoding the absolute value of the
 /// integer with least significant digits first. A "digit" is a
 /// base-[`Arbi::BASE`] digit (i.e. an integer in
 /// \\( [0, \text{Arbi::BASE} - 1] = [0, \text{Digit::MAX}] \\)).
+///
+/// The digits of a small integer, one whose absolute value has at most two
+/// digits (at most `u128::MAX`, if a digit has 64 bits), are stored on the
+/// stack, so that creating, cloning, and computing with small integers does not
+/// allocate memory. The digits of a larger integer are stored on the heap via
+/// a [`Vec`].
 ///
 /// # Limits
 /// - [`Arbi::MAX_CAPACITY`]: [`Vec`] is limited to `isize::MAX` bytes in
@@ -175,33 +183,51 @@ type SQDigit = i128;
 ///   result will need a capacity that will exceed `Vec`'s limits. In such
 ///   cases, the program will panic immediately, rather than allow it to run a
 ///   long computation that is guaranteed to exhaust memory.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct Arbi {
     /// Stores the magnitude of this integer, least significant digits first
-    /// (base `Digit::MAX + 1`).
-    vec: Vec<Digit>,
+    /// (base `Digit::MAX + 1`), and its sign, set if and only if this integer
+    /// is strictly negative. See [`Arbi::is_negative()`] and
+    /// `Arbi::set_negative()`.
+    vec: Digits,
+}
 
-    /// `true` if and only if this integer is strictly negative.
-    neg: bool,
+impl core::fmt::Debug for Arbi {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Arbi")
+            .field("vec", &self.vec)
+            .field("neg", &self.is_negative())
+            .finish()
+    }
 }
 
 const CLONE_SPARE_DIGITS: usize = 1;
 
 // Small optimization, not necessary for correctness
 /// The clone of an `Arbi` integer will have 1 spare `Digit` in capacity,
-/// except when the integer is zero, in which case no allocation occurs.
+/// except when the integer is small enough to be stored without a memory
+/// allocation, in which case no allocation occurs.
 impl Clone for Arbi {
+    #[inline]
     fn clone(&self) -> Self {
-        if self.vec.is_empty() {
-            return Self::zero();
-        }
-        let mut vec = Vec::with_capacity(self.vec.len() + CLONE_SPARE_DIGITS);
-        vec.extend_from_slice(&self.vec);
-        Self { vec, neg: self.neg }
+        self.clone_signed(self.is_negative())
     }
 }
 
 impl Arbi {
+    #[inline(always)]
+    pub(crate) fn from_parts(mut vec: Digits, neg: bool) -> Self {
+        vec.set_neg(neg);
+        Self { vec }
+    }
+
+    /// Make this integer negative if and only if `neg`, which must not be set
+    /// for zero.
+    #[inline(always)]
+    pub(crate) fn set_negative(&mut self, neg: bool) {
+        self.vec.set_neg(neg);
+    }
+
     /// Base used for the internal representation of the integer.
     #[allow(clippy::unnecessary_cast)]
     pub const BASE: DDigit = (1 as DDigit) << Digit::BITS;
@@ -211,11 +237,9 @@ impl Arbi {
     /// this integer have value `0`.
     #[inline(always)]
     fn trim(&mut self) {
-        while !self.vec.is_empty() && self.vec.last() == Some(&0) {
-            self.vec.pop();
-        }
+        self.vec.trim();
         if self.vec.is_empty() {
-            self.neg = false;
+            self.set_negative(false);
         }
     }
 
@@ -223,7 +247,7 @@ impl Arbi {
     #[inline(always)]
     fn make_zero(&mut self) {
         self.vec.clear();
-        self.neg = false;
+        self.set_negative(false);
     }
 
     /// Make this `Arbi` integer have value `1`, in-place.
@@ -231,16 +255,24 @@ impl Arbi {
     fn make_one(&mut self, neg: bool) {
         self.vec.resize(1, 0);
         self.vec[0] = 1;
-        self.neg = neg;
+        self.set_negative(neg);
     }
 
-    /// Same as cloning but ensuring a given capacity prior.
-    pub(crate) fn with_capacity_and_copy(capacity: usize, arbi: &Arbi) -> Self {
-        let mut new_vec = Vec::with_capacity(capacity);
-        new_vec.extend_from_slice(&arbi.vec);
+    /// Return the integer with the magnitude of this one that is negative if
+    /// and only if `neg`, which must not be set for zero.
+    #[inline(always)]
+    pub(crate) fn clone_signed(&self, neg: bool) -> Self {
+        match self.vec.clone_inline(neg) {
+            Some(vec) => Self { vec },
+            None => self.clone_signed_on_heap(neg),
+        }
+    }
+
+    /// `Arbi::clone_signed()`, for an integer with digits in a vector.
+    #[inline]
+    fn clone_signed_on_heap(&self, neg: bool) -> Self {
         Self {
-            vec: new_vec,
-            neg: arbi.neg,
+            vec: self.vec.clone_with_spare(CLONE_SPARE_DIGITS, neg),
         }
     }
 
@@ -253,10 +285,7 @@ impl Arbi {
     /// No memory allocation occurs.
     #[allow(dead_code)]
     pub(crate) fn from_digits(digits: Vec<Digit>, is_negative: bool) -> Self {
-        let mut arbi = Arbi {
-            neg: is_negative,
-            vec: digits,
-        };
+        let mut arbi = Arbi::from_parts(digits.into(), is_negative);
         arbi.trim();
         arbi
     }
@@ -265,10 +294,10 @@ impl Arbi {
     /// significant digits first).
     #[allow(dead_code)]
     pub(crate) fn from_slice(digits: &[Digit], is_negative: bool) -> Self {
-        let mut arbi = Arbi {
-            neg: is_negative,
-            vec: digits.to_vec(),
-        };
+        let mut arbi = Arbi::from_parts(
+            Digits::from_slice_with_spare(digits, 0),
+            is_negative,
+        );
         arbi.trim();
         arbi
     }
@@ -281,7 +310,7 @@ impl Arbi {
     pub(crate) fn assign_slice(&mut self, digits: &[Digit], is_negative: bool) {
         self.vec.clear();
         self.vec.extend_from_slice(digits);
-        self.neg = is_negative;
+        self.set_negative(is_negative);
         self.trim();
     }
 
@@ -298,6 +327,7 @@ impl Arbi {
 
 #[cfg(test)]
 mod clone_tests {
+    use crate::digits::Digits;
     use crate::util::test::{get_seedable_rng, random_arbi, Rng};
     use crate::{Arbi, Digit};
 
@@ -319,6 +349,10 @@ mod clone_tests {
                 assert_eq!(c, a);
                 assert_eq!(c.is_negative(), a.is_negative());
                 assert_eq!(c.size(), a.size());
+                if a.size() <= Digits::INLINE_CAPACITY {
+                    assert_eq!(c.capacity(), Digits::INLINE_CAPACITY);
+                    continue;
+                }
                 assert!(c.capacity() > c.size());
 
                 // In-place addition or subtraction of an int should not need
@@ -342,13 +376,254 @@ mod clone_tests {
     }
 
     #[test]
-    fn clone_of_zero_does_not_allocate() {
-        for zero in [Arbi::zero(), Arbi::with_capacity(100), Arbi::from(5) - 5]
-        {
-            let c = zero.clone();
-            assert_eq!(c, 0);
-            assert!(!c.is_negative());
-            assert_eq!(c.capacity(), 0);
+    fn clone_of_small_does_not_allocate() {
+        let mut large = Arbi::from(5) << 1000_u32;
+        large >>= 1000_u32;
+        for small in [
+            Arbi::zero(),
+            Arbi::with_capacity(100),
+            Arbi::from(5) - 5,
+            Arbi::from(Digit::MAX),
+            -(Arbi::from(Digit::MAX)
+                << ((Digits::INLINE_CAPACITY as u32 - 1) * Digit::BITS)),
+            large,
+        ] {
+            assert!(small.size() <= Digits::INLINE_CAPACITY);
+            let c = small.clone();
+            assert_eq!(c, small);
+            assert_eq!(c.is_negative(), small.is_negative());
+            assert_eq!(c.capacity(), Digits::INLINE_CAPACITY);
+        }
+    }
+}
+
+#[cfg(test)]
+mod inline_tests {
+    use crate::digits::Digits;
+    use crate::util::test::{get_seedable_rng, Rng};
+    use crate::{Arbi, Assign, Digit};
+
+    fn on_heap(x: &Arbi) -> Arbi {
+        let mut heap = Arbi::with_capacity(Digits::INLINE_CAPACITY + 5);
+        heap.assign(x);
+        assert_eq!(heap.capacity(), Digits::INLINE_CAPACITY + 5);
+        assert!(heap.vec.as_inline().is_none());
+        heap
+    }
+
+    fn digit(rng: &mut impl Rng) -> Digit {
+        match rng.gen_range(0..6) {
+            0 => 0,
+            1 => 1,
+            2 => Digit::MAX,
+            3 => Digit::MAX - 1,
+            _ => rng.gen(),
+        }
+    }
+
+    fn inline(rng: &mut impl Rng, max_digits: usize) -> Arbi {
+        let digits: alloc::vec::Vec<Digit> = (0..rng.gen_range(0..=max_digits))
+            .map(|_| digit(rng))
+            .collect();
+        let x = Arbi::from_slice(&digits, rng.gen());
+        assert!(x.vec.as_inline().is_some());
+        x
+    }
+
+    #[test]
+    fn arithmetic_agrees_with_integers_on_the_heap() {
+        let (mut rng, _) = get_seedable_rng();
+        for _ in 0..200_000 {
+            let a = inline(&mut rng, Digits::INLINE_CAPACITY);
+            let b = inline(&mut rng, Digits::INLINE_CAPACITY);
+            let (ha, hb) = (on_heap(&a), on_heap(&b));
+            assert_eq!(ha, a);
+
+            let (sum, difference, product) = (&ha + &hb, &ha - &hb, &ha * &hb);
+            for (x, y) in [(&a, &b), (&a, &hb), (&ha, &b)] {
+                assert_eq!(x + y, sum);
+                assert_eq!(x - y, difference);
+                assert_eq!(x * y, product);
+                assert_eq!(x == y, ha == hb);
+                assert_eq!(x.cmp(y), ha.cmp(&hb));
+                assert_eq!(Arbi::cmp_abs(x, y), Arbi::cmp_abs(&ha, &hb));
+                assert_eq!(x < y, ha < hb);
+                assert_eq!(x <= y, ha <= hb);
+                assert_eq!(x > y, ha > hb);
+                assert_eq!(x >= y, ha >= hb);
+                let (d, hd) = (y.abs_ref() + 1, on_heap(&(hb.abs_ref() + 1)));
+                assert_eq!(x / &d, &ha / &hd);
+                assert_eq!(x % &d, &ha % &hd);
+                assert_eq!(x / &-&d, &ha / &-&hd);
+                assert_eq!(x % &-&d, &ha % &-&hd);
+                assert_eq!(x.clone() / &d, &ha / &hd);
+                assert_eq!(x.clone() % &d, &ha % &hd);
+                let mut z = x.clone();
+                z /= &d;
+                assert_eq!(z, &ha / &hd);
+
+                let mut z = x.clone();
+                z += y;
+                assert_eq!(z, sum);
+                assert_eq!(z.is_negative(), sum.is_negative());
+                let mut z = x.clone();
+                z -= y;
+                assert_eq!(z, difference);
+                assert_eq!(z.is_negative(), difference.is_negative());
+                let mut z = x.clone();
+                z *= y;
+                assert_eq!(z, product);
+                assert_eq!(z.is_negative(), product.is_negative());
+            }
+            assert_eq!(a.to_f64().to_bits(), ha.to_f64().to_bits());
+            assert_eq!(a.wrapping_to_u8(), ha.wrapping_to_u8());
+            assert_eq!(a.wrapping_to_i64(), ha.wrapping_to_i64());
+            assert_eq!(a.wrapping_to_u64(), ha.wrapping_to_u64());
+            assert_eq!(a.wrapping_to_i128(), ha.wrapping_to_i128());
+            assert_eq!(a.wrapping_to_u128(), ha.wrapping_to_u128());
+            assert_eq!(-&a, -&ha);
+            assert_eq!(a.clone(), ha);
+
+            // Shifts
+            let bits: u32 = match rng.gen_range(0..4) {
+                0 => 0,
+                1 => rng.gen_range(0..Digit::BITS),
+                2 => Digit::BITS * rng.gen_range(1..=3) - rng.gen_range(0..2),
+                _ => rng.gen_range(0..4 * Digit::BITS),
+            };
+            let (left, right) = (&ha << bits, &ha >> bits);
+            assert_eq!(a.clone() << bits, left);
+            assert_eq!(a.clone() >> bits, right);
+            assert_eq!(&a << bits, left);
+            assert_eq!(&a >> bits, right);
+            assert_eq!((&a >> bits).is_negative(), right.is_negative());
+            let mut z = a.clone();
+            z <<= bits;
+            assert_eq!(z, left);
+            let mut z = a.clone();
+            z >>= bits;
+            assert_eq!(z, right);
+            assert_eq!(z.is_negative(), right.is_negative());
+
+            // Bitwise operations
+            for (x, y) in [(&a, &b), (&a, &hb), (&ha, &b)] {
+                assert_eq!(x & y, &ha & &hb);
+                assert_eq!(x | y, &ha | &hb);
+                assert_eq!(x ^ y, &ha ^ &hb);
+                let mut z = x.clone();
+                z &= y;
+                assert_eq!(z, &ha & &hb);
+                let mut z = x.clone();
+                z |= y;
+                assert_eq!(z, &ha | &hb);
+                let mut z = x.clone();
+                z ^= y;
+                assert_eq!(z, &ha ^ &hb);
+            }
+
+            // Primitive operands
+            let i: i128 = match rng.gen_range(0..4) {
+                0 => rng.gen::<i8>() as i128,
+                1 => rng.gen::<i64>() as i128,
+                2 => rng.gen::<u64>() as i128,
+                _ => rng.gen(),
+            };
+            let from_i = Arbi::from(i);
+            assert_eq!(
+                from_i.vec.as_inline().is_some(),
+                from_i.size() <= Digits::INLINE_CAPACITY
+            );
+            assert_eq!(Arbi::from(i).wrapping_to_i128(), i);
+            assert_eq!(Arbi::from(i as u128).wrapping_to_u128(), i as u128);
+            assert_eq!(Arbi::from(i as i64).wrapping_to_i64(), i as i64);
+            assert_eq!(Arbi::from(i as u8).wrapping_to_u8(), i as u8);
+            assert_eq!(Arbi::from(i as f64), on_heap(&Arbi::from(i as f64)));
+            let hi = on_heap(&Arbi::from(i));
+            assert_eq!(&a + i, &ha + &hi);
+            assert_eq!(&a - i, &ha - &hi);
+            assert_eq!(&a * i, &ha * &hi);
+            assert_eq!(i - &a, &hi - &ha);
+            let mut z = a.clone();
+            z += i;
+            z -= i;
+            assert_eq!(z, a);
+            assert_eq!(z.is_negative(), a.is_negative());
+            // Digits in a vector, changed in place by a single digit
+            for d in [0_u64, 1, i as u64, u64::MAX] {
+                let hd = on_heap(&Arbi::from(d));
+                let mut z = ha.clone();
+                z += d;
+                assert_eq!(z, &ha + &hd);
+                assert_eq!(z.is_negative(), (&ha + &hd).is_negative());
+                let mut z = ha.clone();
+                z -= d;
+                assert_eq!(z, &ha - &hd);
+                assert_eq!(z.is_negative(), (&ha - &hd).is_negative());
+            }
+            // Digits in a vector, changed in place
+            let mut z = ha.clone();
+            z *= &b;
+            assert_eq!(z, &ha * &hb);
+            assert_eq!(z.is_negative(), (&ha * &hb).is_negative());
+            let mut z = ha.clone();
+            z *= i;
+            assert_eq!(z, &ha * &hi);
+            assert_eq!(z.is_negative(), (&ha * &hi).is_negative());
+            let mut z = ha.clone();
+            z += i;
+            assert_eq!(z, &ha + &hi);
+            z -= i;
+            z -= &b;
+            assert_eq!(z, &ha - &hb);
+            assert_eq!(z.is_negative(), (&ha - &hb).is_negative());
+            let mut z = a.clone();
+            z *= i;
+            assert_eq!(z, &ha * &hi);
+            assert_eq!(z.is_negative(), (&ha * &hi).is_negative());
+            assert_eq!(a.clone() + i, &ha + &hi);
+            assert_eq!(a.clone() - i, &ha - &hi);
+            assert_eq!(a.clone() + b.clone(), &ha + &hb);
+            assert_eq!(a.clone() - &b, &ha - &hb);
+            assert_eq!(&a - b.clone(), &ha - &hb);
+        }
+    }
+
+    #[test]
+    fn results_that_fit_inline_are_not_allocated() {
+        let (mut rng, _) = get_seedable_rng();
+        for _ in 0..20_000 {
+            let a = inline(&mut rng, Digits::INLINE_CAPACITY);
+            let b = inline(&mut rng, Digits::INLINE_CAPACITY);
+            let c = inline(&mut rng, 1);
+            let d = c.abs_ref() + 1;
+            for result in [
+                &a + &b,
+                &a - &b,
+                &a + &c,
+                &c - &a,
+                -&a,
+                a.clone(),
+                &a << (Digit::BITS - 1),
+                &c << (Digit::BITS - 1),
+                &a >> 3_u32,
+                a.abs_ref() & b.abs_ref(),
+                a.abs_ref() ^ b.abs_ref(),
+                &a * &b,
+                &a * &c,
+                &c * &a,
+                &c * &c,
+                &a * 3_u8,
+                &a / &d,
+                &a % &d,
+                a.clone() + 1,
+                a.clone() - &b,
+            ] {
+                assert_eq!(
+                    result.vec.as_inline().is_some(),
+                    result.size() <= Digits::INLINE_CAPACITY,
+                    "{result}"
+                );
+            }
         }
     }
 }
