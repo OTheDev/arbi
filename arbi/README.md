@@ -36,7 +36,6 @@ None are enabled by default.
 | `num-traits` | use integers with generic code written against the `num-traits` traits                                       | [num-traits](https://docs.rs/num-traits/latest/num_traits/) |
 | `zeroize`    | overwrite integers with zeros, for example so that secrets do not stay in memory. Operations on `Arbi` integers are, in general, not constant-time. A constant-time API for modular arithmetic is in the works.                             | [zeroize](https://docs.rs/zeroize/latest/zeroize/)          |
 
-
 ## License
 
 This project is dual-licensed under either the [Apache License, Version 2.0](https://github.com/OTheDev/arbi/blob/main/LICENSE-APACHE)
