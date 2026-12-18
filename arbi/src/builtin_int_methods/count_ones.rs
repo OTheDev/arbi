@@ -42,6 +42,7 @@ mod tests {
     use crate::{Arbi, Assign};
     use crate::{BitCount, DDigit, Digit, QDigit, SDDigit, SDigit, SQDigit};
 
+    #[cfg(target_pointer_width = "64")]
     macro_rules! assert_count_ones_big {
         ($value:expr, $T:ty) => {
             #[allow(unused_comparisons)] // for unsigned types

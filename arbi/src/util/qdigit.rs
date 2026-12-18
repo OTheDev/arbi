@@ -217,6 +217,7 @@ impl From<&I256> for Arbi {
 }
 
 // For U256. TODO: not ideal
+#[cfg(target_pointer_width = "64")]
 pub(crate) fn get_uniform_u256_die<R: Rng>(
     min_inclusive: U256,
     max_inclusive: U256,
@@ -254,6 +255,7 @@ pub(crate) fn get_uniform_u256_die<R: Rng>(
 }
 
 // For I256. TODO: not ideal
+#[cfg(target_pointer_width = "64")]
 pub(crate) fn get_uniform_i256_die<R: Rng>(
     min_inclusive: I256,
     max_inclusive: I256,
@@ -269,11 +271,13 @@ pub(crate) fn get_uniform_i256_die<R: Rng>(
     I256::from_raw(result_raw)
 }
 
+#[cfg(target_pointer_width = "64")]
 pub struct U256Uniform {
     min: U256,
     max: U256,
 }
 
+#[cfg(target_pointer_width = "64")]
 impl U256Uniform {
     pub fn new(min: U256, max: U256) -> Self {
         Self { min, max }
@@ -284,11 +288,13 @@ impl U256Uniform {
     }
 }
 
+#[cfg(target_pointer_width = "64")]
 pub struct I256Uniform {
     min: I256,
     max: I256,
 }
 
+#[cfg(target_pointer_width = "64")]
 impl I256Uniform {
     pub fn new(min: I256, max: I256) -> Self {
         Self { min, max }
