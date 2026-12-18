@@ -35,13 +35,7 @@ dependencies = [
 
 [[package]]
 name = "arbi"
-version = "0.7.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ea9ce64986a74f37bff6a5a9b1c97494dbeac83299dfa74ebc4f513fba87e5a2"
-
-[[package]]
-name = "arbi"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "alloy-primitives",
  "num-traits",
@@ -408,13 +402,6 @@ dependencies = [
  "arrayvec",
  "auto_impl",
  "bytes",
-]
-
-[[package]]
-name = "fibonacci"
-version = "0.1.0"
-dependencies = [
- "arbi 0.7.0",
 ]
 
 [[package]]

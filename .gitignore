@@ -1,4 +1,4 @@
-/target
+target/
 
 # Dependencies not pinned, except for the MSRV job in CI (Cargo-msrv.lock)
 Cargo.lock
