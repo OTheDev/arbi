@@ -21,11 +21,11 @@ jobs:
     steps:
     - uses: actions/checkout@v4
     - run: rustup update stable && rustup override set stable
-    - run: cargo clippy --features "std,rand,serde,num-traits" -- -D warnings
+    - run: cargo clippy --features "std,rand,serde,num-traits,zeroize" -- -D warnings
     # 32-bit target
     - run: |
         rustup target add i686-unknown-linux-gnu
-        cargo clippy --features "std,rand,serde,num-traits" --target i686-unknown-linux-gnu -- -D warnings
+        cargo clippy --features "std,rand,serde,num-traits,zeroize" --target i686-unknown-linux-gnu -- -D warnings
     - run: |
         cargo install cargo-audit
         cargo audit
@@ -45,4 +45,4 @@ jobs:
     # Dependencies are pinned to versions that support Rust 1.65. See test.yml
     # for how to regenerate Cargo-msrv.lock.
     - run: cp Cargo-msrv.lock Cargo.lock
-    - run: cargo clippy --locked --features "std,rand,serde,num-traits" -- -D warnings
+    - run: cargo clippy --locked --features "std,rand,serde,num-traits,zeroize" -- -D warnings

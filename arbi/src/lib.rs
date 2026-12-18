@@ -65,6 +65,8 @@ mod uints;
 mod unary_ops;
 mod util;
 mod zero_and_one;
+#[cfg(feature = "zeroize")]
+mod zeroize_impls;
 
 pub use assign::Assign;
 pub use base::{Base, BaseError};

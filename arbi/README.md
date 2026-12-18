@@ -12,29 +12,30 @@
 
 ## Features
 
-- **No dependencies** by default.
-
-  - Enable the `rand` feature if you need to generate random integers. It
-    depends on the [rand](https://docs.rs/rand/latest/rand/) crate.
-
-  - Enable the `serde` feature if you need to serialize and deserialize
-    integers using [serde](https://docs.rs/serde/latest/serde/).
-
-  - Enable the `num-traits` feature if you need to use integers with generic
-    code written against the
-    [num-traits](https://docs.rs/num-traits/latest/num_traits/) traits.
+- **No dependencies** by default. See [Optional features](#optional-features).
 
 - **`no_std`**.
 
   This crate is `no_std` and utilizes the [`alloc`](https://doc.rust-lang.org/1.82.0/alloc/index.html) crate for dynamic memory allocation.
-
-  Enable the `std` feature if you need `std::error::Error` implementations for error types (it is not used for other purposes).
 
 - **`forbid(unsafe_code)`**.
 
   Statically guarantees that crate code does not use `unsafe` Rust.
 
 - **Pure Rust** implementation.
+
+## Optional features
+
+None are enabled by default.
+
+| Feature      | Enable it if you need to                                                                                     | Depends on                                                  |
+| ------------ | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------- |
+| `std`        | use the `std::error::Error` implementations for error types (it is not used for other purposes)              |                                                             |
+| `rand`       | generate random integers                                                                                     | [rand](https://docs.rs/rand/latest/rand/)                   |
+| `serde`      | serialize and deserialize integers                                                                           | [serde](https://docs.rs/serde/latest/serde/)                |
+| `num-traits` | use integers with generic code written against the `num-traits` traits                                       | [num-traits](https://docs.rs/num-traits/latest/num_traits/) |
+| `zeroize`    | overwrite integers with zeros, for example so that secrets do not stay in memory. Operations on `Arbi` integers are, in general, not constant-time. A constant-time API for modular arithmetic is in the works.                             | [zeroize](https://docs.rs/zeroize/latest/zeroize/)          |
+
 
 ## License
 
