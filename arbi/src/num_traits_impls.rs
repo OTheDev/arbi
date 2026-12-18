@@ -9,8 +9,8 @@ use crate::{Arbi, ParseError};
 use alloc::vec::Vec;
 use num_traits::{
     CheckedAdd, CheckedDiv, CheckedEuclid, CheckedMul, CheckedNeg, CheckedRem,
-    CheckedSub, ConstZero, Euclid, FromBytes, FromPrimitive, Num, One, Signed,
-    ToBytes, ToPrimitive, Zero,
+    CheckedSub, ConstOne, ConstZero, Euclid, FromBytes, FromPrimitive, Num,
+    One, Signed, ToBytes, ToPrimitive, Zero,
 };
 
 /// Requires the `num-traits` feature.
@@ -39,9 +39,6 @@ impl ConstZero for Arbi {
 }
 
 /// Requires the `num-traits` feature.
-///
-/// `ConstOne` is not implemented, as a nonzero `Arbi` needs an allocation.
-/// This may change in the future.
 #[cfg_attr(docsrs, doc(cfg(feature = "num-traits")))]
 impl One for Arbi {
     #[inline]
@@ -58,6 +55,12 @@ impl One for Arbi {
     fn is_one(&self) -> bool {
         !self.is_negative() && *self.vec == [1]
     }
+}
+
+/// Requires the `num-traits` feature.
+#[cfg_attr(docsrs, doc(cfg(feature = "num-traits")))]
+impl ConstOne for Arbi {
+    const ONE: Self = Arbi::ONE;
 }
 
 /// Requires the `num-traits` feature.
@@ -651,6 +654,7 @@ mod tests {
         assert_eq!(<Arbi as Zero>::zero(), 0);
         assert_eq!(<Arbi as ConstZero>::ZERO, 0);
         assert_eq!(<Arbi as One>::one(), 1);
+        assert_eq!(<Arbi as ConstOne>::ONE, 1);
 
         for x in boundaries() {
             assert_eq!(Zero::is_zero(&x), x == 0, "{}", x);
