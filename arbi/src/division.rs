@@ -866,7 +866,7 @@ impl Arbi {
                 );
             }
             // num_digits(n) > 2, num_digits(d) is 1 or 2.
-            None if d.size() <= 2 => {
+            None if matches!(d.size(), 1 | 2) => {
                 // Where the digits are is asked once
                 let (n_digits, d_digits): (&[Digit], &[Digit]) =
                     (&n.vec, &d.vec);
@@ -1947,6 +1947,20 @@ mod test_operand_sizes {
     #[should_panic(expected = "Division by zero attempt.")]
     fn remainder_of_long_dividend_by_zero_panics() {
         let _ = -(Arbi::one() << (5 * Digit::BITS as usize)) % Arbi::zero();
+    }
+
+    #[test]
+    #[should_panic(expected = "Division by zero attempt.")]
+    fn quotient_of_long_dividend_ref_by_zero_ref_panics() {
+        let n = Arbi::one() << (5 * Digit::BITS as usize);
+        let _ = &n / &Arbi::zero();
+    }
+
+    #[test]
+    #[should_panic(expected = "Division by zero attempt.")]
+    fn remainder_of_long_dividend_ref_by_zero_ref_panics() {
+        let n = Arbi::one() << (5 * Digit::BITS as usize);
+        let _ = &n % &Arbi::zero();
     }
 }
 

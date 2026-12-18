@@ -49,13 +49,42 @@ pub trait Assign<T> {
 /// then no memory allocation occurs.
 impl Assign<&Arbi> for Arbi {
     fn assign(&mut self, value: &Arbi) {
-        if self.vec.capacity() < value.size() {
-            self.vec.reserve(value.size() - self.vec.capacity());
-        }
-
         self.vec.clear();
+        self.vec.reserve(value.size());
         self.vec.extend_from_slice(&value.vec);
 
         self.set_negative(value.is_negative());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{Arbi, Assign, Digit};
+
+    #[test]
+    fn assigning_a_long_value_reserves_once() {
+        let value = Arbi::one() << (100 * Digit::BITS as usize - 1);
+        assert_eq!(value.size(), 100);
+        for receiver in [
+            Arbi::zero(),
+            Arbi::from(1),
+            Arbi::from(Digit::MAX) + 1,
+            -(Arbi::one() << (5 * Digit::BITS as usize)),
+        ] {
+            let mut x = receiver;
+            x.assign(&value);
+            assert_eq!(x, value);
+            assert_eq!(x.capacity(), value.size());
+        }
+    }
+
+    #[test]
+    fn assigning_within_capacity_keeps_the_capacity() {
+        let mut x = Arbi::one() << (100 * Digit::BITS as usize);
+        let capacity = x.capacity();
+        let value = -(Arbi::one() << (50 * Digit::BITS as usize));
+        x.assign(&value);
+        assert_eq!(x, value);
+        assert_eq!(x.capacity(), capacity);
     }
 }
