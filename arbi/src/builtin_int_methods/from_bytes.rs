@@ -47,9 +47,16 @@ impl Arbi {
         let remainder = bytes.len() % DIGIT_BYTES;
         let mut num =
             Arbi::with_capacity(full_chunks + usize::from(remainder > 0));
-        for chunk in bytes.chunks_exact(DIGIT_BYTES) {
-            let digit = Digit::from_le_bytes(chunk.try_into().unwrap());
-            num.vec.push(digit);
+        let digits = bytes
+            .chunks_exact(DIGIT_BYTES)
+            .map(|chunk| Digit::from_le_bytes(chunk.try_into().unwrap()));
+        match num.vec.as_mut_vec() {
+            Some(vec) => vec.extend(digits),
+            None => {
+                for digit in digits {
+                    num.vec.push(digit);
+                }
+            }
         }
         if remainder > 0 {
             let mut last_bytes = [0u8; DIGIT_BYTES];
@@ -92,9 +99,16 @@ impl Arbi {
         let remainder = bytes.len() % DIGIT_BYTES;
         let mut num =
             Arbi::with_capacity(full_chunks + usize::from(remainder > 0));
-        for chunk in bytes.rchunks_exact(DIGIT_BYTES) {
-            let digit = Digit::from_be_bytes(chunk.try_into().unwrap());
-            num.vec.push(digit);
+        let digits = bytes
+            .rchunks_exact(DIGIT_BYTES)
+            .map(|chunk| Digit::from_be_bytes(chunk.try_into().unwrap()));
+        match num.vec.as_mut_vec() {
+            Some(vec) => vec.extend(digits),
+            None => {
+                for digit in digits {
+                    num.vec.push(digit);
+                }
+            }
         }
         if remainder > 0 {
             let mut last_bytes = [0u8; DIGIT_BYTES];

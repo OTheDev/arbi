@@ -1,4 +1,4 @@
-use crate::digits::DigitBuf;
+use crate::digits::{DigitBuf, Digits};
 use crate::from_string::{configs::BASE_MBS, BaseMbs, ParseError};
 use crate::{Arbi, Base, DDigit, Digit, Pow};
 use alloc::vec::Vec;
@@ -145,6 +145,31 @@ impl Arbi {
             base_value,
             base_digits.len(),
         );
+        if capacity <= Digits::INLINE_CAPACITY
+            && base_value.is_power_of_two()
+            && self.vec.as_inline().is_some()
+        {
+            // At most two digits, avoid memory allocation.
+            let mut digits = [0 as Digit; 3];
+            let mut len = 0;
+            let parsed = Self::str_radix_algo_pow2(
+                |digit| {
+                    digits[len] = digit;
+                    len += 1;
+                },
+                base_digits,
+                base_value,
+            );
+            if let Err(error) = parsed {
+                self.make_zero();
+                return Err(error);
+            }
+            self.vec.assign_three(digits);
+            let value = digits[0] | digits[1] | digits[2];
+            self.set_negative(has_minus_sign && value != 0);
+            return Ok(());
+        }
+
         self.vec.clear();
         self.vec.reserve(capacity);
 
@@ -153,9 +178,17 @@ impl Arbi {
 
         self.set_negative(has_minus_sign);
 
-        if let Err(error) =
-            Self::extend_with_str_radix(&mut self.vec, base_digits, base_value)
-        {
+        let parsed = match self.vec.as_mut_vec() {
+            Some(vec) => {
+                Self::extend_with_str_radix(vec, base_digits, base_value)
+            }
+            None => Self::extend_with_str_radix(
+                &mut self.vec,
+                base_digits,
+                base_value,
+            ),
+        };
+        if let Err(error) = parsed {
             // Not a negative zero nor digits of only part of the string
             self.make_zero();
             return Err(error);
@@ -178,7 +211,11 @@ impl Arbi {
         base: u32,
     ) -> Result<(), ParseError> {
         if base.is_power_of_two() {
-            Self::str_radix_algo_pow2(digits, base_digits, base)
+            Self::str_radix_algo_pow2(
+                |digit| digits.push(digit),
+                base_digits,
+                base,
+            )
         } else if base_digits.len()
             <= BASE_MBS[base as usize].mbs * FROM_STR_DIVIDE_AND_CONQUER_CUTOFF
         {
@@ -195,8 +232,10 @@ impl Arbi {
         }
     }
 
-    fn str_radix_algo_pow2<V: DigitBuf>(
-        digits: &mut V,
+    /// Calls `push` with each digit of the integer, least significant first.
+    #[inline]
+    fn str_radix_algo_pow2(
+        mut push: impl FnMut(Digit),
         base_digits: &[u8],
         base: u32,
     ) -> Result<(), ParseError> {
@@ -215,7 +254,7 @@ impl Arbi {
             digit |= base_digit << shift;
             shift += bits_in_base_digit;
             if Digit::BITS <= shift {
-                digits.push(digit);
+                push(digit);
                 shift -= Digit::BITS;
                 /*
                     On Digit::BITS == shift, digit is simply reset to 0.
@@ -227,7 +266,7 @@ impl Arbi {
             }
         }
         if digit != 0 {
-            digits.push(digit);
+            push(digit);
         }
 
         Ok(())
@@ -408,29 +447,6 @@ impl Arbi {
             }
             base_digits = rest;
         }
-        Ok((base_digits, has_minus_sign))
-    }
-
-    #[allow(dead_code)]
-    pub(crate) fn validate_str_base(
-        s: &str,
-        base: Base,
-    ) -> Result<(&[u8], bool), ParseError> {
-        let (mut base_digits, has_minus_sign) = Self::parse_str_sign(s)?;
-
-        let base: u32 = base.value() as u32;
-
-        while let [c, rest @ ..] = base_digits {
-            let _ = match (*c as char).to_digit(base) {
-                Some(value) => value,
-                None => {
-                    return Err(ParseError::InvalidDigit);
-                }
-            };
-
-            base_digits = rest;
-        }
-
         Ok((base_digits, has_minus_sign))
     }
 }
