@@ -473,4 +473,27 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn owned_with_reference() {
+        let values = [
+            0,
+            1,
+            -1,
+            0x55,
+            Digit::MAX as SDDigit,
+            -(Digit::MAX as SDDigit),
+            Digit::MAX as SDDigit + 1,
+            SDDigit::MAX,
+            SDDigit::MIN,
+        ];
+        for x in values {
+            for y in values {
+                let rhs = Arbi::from(y);
+                assert_eq!(Arbi::from(x) & &rhs, x & y);
+                assert_eq!(Arbi::from(x) | &rhs, x | y);
+                assert_eq!(Arbi::from(x) ^ &rhs, x ^ y);
+            }
+        }
+    }
 }

@@ -1625,4 +1625,34 @@ mod tests {
         }
         std::println!("sink = {}", sink);
     }
+
+    #[test]
+    fn s_rem_ignores_leading_zero_digits() {
+        let (mut rng, _) = get_seedable_rng();
+        let bits = Digit::BITS as usize;
+        let moduli = [
+            Arbi::one(),
+            Arbi::from(7),
+            Arbi::from(10),
+            Arbi::one() << (bits + 3),
+            Arbi::one() << (2 * bits),
+            random_arbi(2 * bits) | Arbi::one(),
+            random_arbi(2 * bits) + 2,
+            random_arbi(5 * bits) | Arbi::one(),
+            (random_arbi(5 * bits) << 1_u32) + 2,
+        ];
+        for n in &moduli {
+            let m = Modulus::new(n);
+            for _ in 0..20 {
+                let x = random_arbi(rng.gen_range(0..=8 * bits));
+                let mut digits: Vec<Digit> = x.vec.to_vec();
+                let expected = m.s_rem(&digits);
+                assert_eq!(expected.len(), m.width());
+                assert_eq!(Arbi::from_slice(&expected, false), &x % n);
+                digits.extend_from_slice(&[0, 0, 0]);
+                assert_eq!(m.s_rem(&digits), expected);
+            }
+            assert_eq!(m.s_rem(&[0, 0]), vec![0; m.width()]);
+        }
+    }
 }

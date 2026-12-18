@@ -8,17 +8,6 @@ use crate::{Arbi, DDigit, Digit};
 use core::cmp::Ordering;
 
 #[allow(dead_code)]
-pub(crate) fn s_divrem_digit(q: &mut [Digit], u: &[Digit], v: Digit) -> Digit {
-    let mut rem: DDigit = 0;
-    for i in (0..u.len()).rev() {
-        let temp = (rem << Digit::BITS) | u[i] as DDigit;
-        q[i] = (temp / v as DDigit) as Digit;
-        rem = temp % v as DDigit;
-    }
-    rem as Digit
-}
-
-#[allow(dead_code)]
 pub(crate) fn s_idivrem_digit(q: &mut [Digit], v: Digit) -> Digit {
     let mut rem: DDigit = 0;
     for i in (0..q.len()).rev() {
@@ -406,5 +395,42 @@ pub(crate) fn s_divrem(
         s_divrem_recursive(q, a, b, cutoff, scratch)
     } else {
         s_divrem_unbalanced(q, a, b, cutoff, scratch)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn divrem_digit() {
+        const MAX: Digit = Digit::MAX;
+        let dividends: [&[Digit]; 7] = [
+            &[],
+            &[0],
+            &[7],
+            &[MAX],
+            &[0, 1],
+            &[MAX, MAX - 1],
+            &[MAX, MAX],
+        ];
+        for u in dividends {
+            let value = u
+                .iter()
+                .rev()
+                .fold(0, |acc: DDigit, &d| (acc << Digit::BITS) | d as DDigit);
+            for v in [1, 2, 3, 10, MAX / 2 + 1, MAX - 1, MAX] {
+                let quotient = value / v as DDigit;
+                let expected_q =
+                    [quotient as Digit, (quotient >> Digit::BITS) as Digit];
+                let expected_rem = (value % v as DDigit) as Digit;
+
+                let mut q = [0; 2];
+                q[..u.len()].copy_from_slice(u);
+                let rem = s_idivrem_digit(&mut q[..u.len()], v);
+                assert_eq!(q[..u.len()], expected_q[..u.len()]);
+                assert_eq!(rem, expected_rem);
+            }
+        }
     }
 }

@@ -677,6 +677,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn negative_one_base() {
+        let neg_one = Arbi::neg_one();
+        for exp in [1_u32, 2, 3, 4, 101, 1000, u32::MAX - 1, u32::MAX] {
+            let expected = if exp % 2 == 0 { 1 } else { -1 };
+            assert_eq!((&neg_one).pow(&(exp as usize)), expected);
+            assert_eq!((&neg_one).pow(exp as usize), expected);
+            assert_eq!(neg_one.clone().pow(exp as usize), expected);
+            assert_eq!((&neg_one).pow(exp as u128), expected);
+            assert_eq!((&neg_one).pow(&Arbi::from(exp)), expected);
+        }
+        assert_eq!((&neg_one).pow(u128::MAX - 1), 1);
+        assert_eq!((&neg_one).pow(u128::MAX), -1);
+    }
+
+    #[test]
     fn smoke_against_repeated_multiplication() {
         use crate::util::test::{get_seedable_rng, random_arbi, Rng};
         use crate::Digit;

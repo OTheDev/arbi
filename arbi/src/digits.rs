@@ -995,4 +995,17 @@ mod tests {
         let mut digits = Digits::from_slice_with_spare(&[1, 2], 0);
         digits.reserve(usize::MAX - 2);
     }
+
+    #[test]
+    fn spilling_allocated_digits_changes_nothing() {
+        let mut digits = Digits::on_heap(Vec::with_capacity(7), true);
+        digits.extend_from_slice(&[1, 2, 3]);
+        let capacity = digits.capacity();
+        assert!(digits.spill(100, true).is_ok());
+        assert!(digits.spill(100, false).is_ok());
+        assert!(!is_inline(&digits));
+        assert!(digits.neg());
+        assert_eq!(digits[..], [1, 2, 3]);
+        assert_eq!(digits.capacity(), capacity);
+    }
 }

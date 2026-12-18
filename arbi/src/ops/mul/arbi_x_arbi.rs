@@ -57,3 +57,26 @@ impl<'b> Mul<&'b Arbi> for &Arbi {
         Arbi::mul_ref(self, other)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::Arbi;
+
+    #[test]
+    fn mul_assign_by_value_takes_the_larger_capacity() {
+        // 3 (2^128 - 1)^2 = 3 * 2^256 - 6 * 2^128 + 3
+        let expected: Arbi =
+            (Arbi::from(3) << 256u32) - (Arbi::from(6) << 128u32) + 3;
+        let small = Arbi::from(3);
+        let large = Arbi::from(u128::MAX) * Arbi::from(u128::MAX);
+        assert!(large.capacity() > small.capacity());
+
+        let mut a = small.clone();
+        a *= large.clone();
+        assert_eq!(a, expected);
+
+        let mut a = large.clone();
+        a *= -small;
+        assert_eq!(a, -expected);
+    }
+}

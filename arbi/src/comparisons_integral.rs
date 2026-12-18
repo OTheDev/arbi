@@ -343,4 +343,37 @@ mod test_compare_with_integral {
         assert!(SDDigit::MIN == Arbi::from(SDDigit::MIN));
         assert!(DDigit::MAX == Arbi::from(DDigit::MAX));
     }
+
+    #[test]
+    #[allow(clippy::op_ref)]
+    fn test_cmp_mut_ref() {
+        macro_rules! check {
+            ($value:expr => $($t:ty),*) => {
+                $(
+                    let v: $t = $value;
+                    let mut a = Arbi::from(v);
+                    assert!(&mut a == v && &mut a != v - 1 && &mut a != v + 1);
+                    assert!(&mut a > v - 1 && &mut a >= v && &mut a >= v - 1);
+                    assert!(&mut a < v + 1 && &mut a <= v && &mut a <= v + 1);
+                    assert_eq!(
+                        <&mut Arbi as PartialOrd<$t>>::partial_cmp(
+                            &&mut a,
+                            &(v + 1)
+                        ),
+                        Some(Ordering::Less)
+                    );
+                )*
+            };
+        }
+        check!(-5 => i8, i16, i32, i64, i128, isize);
+        check!(5 => i8, i16, i32, i64, i128, isize);
+        check!(5 => u8, u16, u32, u64, u128, usize);
+
+        let mut a = Arbi::from(DDigit::MAX);
+        assert!(&mut a == DDigit::MAX && &mut a > DDigit::MAX - 1);
+        assert!(&mut a > SDDigit::MAX && &mut a != SDDigit::MAX);
+        let mut a = Arbi::from(SDDigit::MIN);
+        assert!(&mut a == SDDigit::MIN && &mut a < SDDigit::MIN + 1);
+        assert!(&mut a < 0u8 && &mut a != 0u8);
+    }
 }

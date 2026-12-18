@@ -522,3 +522,219 @@ impl_cmp!(
     U256 => U256,
     I256 => U256
 );
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn u(value: u128) -> U256 {
+        U256::from(value)
+    }
+
+    fn i(value: i128) -> I256 {
+        let magnitude = I256::from_raw(u(value.unsigned_abs()));
+        if value < 0 {
+            -magnitude
+        } else {
+            magnitude
+        }
+    }
+
+    fn pow2(exponent: usize) -> U256 {
+        u(1) << exponent
+    }
+
+    #[test]
+    fn u256_carry_and_overflow_helpers() {
+        let (zero, max) = (U256::ZERO, U256::MAX);
+        let mut r = zero;
+
+        let mut carry = 1;
+        U256::uaddc(&mut r, max, zero, &mut carry);
+        assert_eq!((r, carry), (zero, 1));
+        U256::uaddc(&mut r, u(5), u(7), &mut carry);
+        assert_eq!((r, carry), (u(13), 0));
+        U256::uaddc(&mut r, max, u(1), &mut carry);
+        assert_eq!((r, carry), (zero, 1));
+
+        let mut borrow = 1;
+        U256::usubb(&mut r, zero, zero, &mut borrow);
+        assert_eq!((r, borrow), (max, 1));
+        U256::usubb(&mut r, u(7), u(5), &mut borrow);
+        assert_eq!((r, borrow), (u(1), 0));
+        borrow = 1;
+        U256::usubb(&mut r, u(5), u(5), &mut borrow);
+        assert_eq!((r, borrow), (max, 1));
+        borrow = 0;
+        U256::usubb(&mut r, u(5), u(7), &mut borrow);
+        assert_eq!((r, borrow), (max - u(1), 1));
+
+        assert!(U256::uadd_overflow(&mut r, max, u(2)));
+        assert_eq!(r, u(1));
+        assert!(!U256::uadd_overflow(&mut r, u(5), u(7)));
+        assert_eq!(r, u(12));
+
+        assert!(U256::usub_overflow(&mut r, u(5), u(7)));
+        assert_eq!(r, max - u(1));
+        assert!(!U256::usub_overflow(&mut r, u(7), u(5)));
+        assert_eq!(r, u(2));
+
+        assert!(U256::umul_overflow(&mut r, max, u(2)));
+        assert_eq!(r, max - u(1));
+        assert!(!U256::umul_overflow(&mut r, zero, u(5)));
+        assert_eq!(r, zero);
+        // (2^128 - 1)^2 = 2^256 - 2^129 + 1
+        assert!(!U256::umul_overflow(&mut r, u(u128::MAX), u(u128::MAX)));
+        assert_eq!(r, max - pow2(129) + u(2));
+    }
+
+    #[test]
+    fn u256_bit_and_log_helpers() {
+        assert_eq!(U256::bit_length(U256::ZERO), 1);
+        assert_eq!(U256::bit_length(u(1)), 1);
+        assert_eq!(U256::bit_length(pow2(200)), 201);
+        assert_eq!(U256::clz(u(1)), 255);
+        assert_eq!(U256::clz(pow2(200)), 55);
+        assert_eq!(U256::clz(U256::MAX), 0);
+        assert_eq!(U256::ilog2_(pow2(200) + u(1)), 200);
+        assert_eq!(U256::ilog_(u(35), 6), 1);
+        assert_eq!(U256::ilog_(u(36), 6), 2);
+        assert_eq!(U256::ilog10_(u(10u128.pow(30) - 1)), 29);
+        assert_eq!(U256::ilog10_(u(10u128.pow(30))), 30);
+
+        let dbl_max_int = u(1 << 53);
+        assert!(U256::has_double_exact(U256::ZERO));
+        assert!(U256::has_double_exact(dbl_max_int));
+        assert!(!U256::has_double_exact(dbl_max_int + u(1)));
+        assert!(!U256::has_double_exact(U256::MAX));
+
+        assert_eq!(U256::div_ceil_(U256::ZERO, u(5)), U256::ZERO);
+        assert_eq!(U256::div_ceil_(u(10), u(5)), u(2));
+        assert_eq!(U256::div_ceil_(u(11), u(5)), u(3));
+        assert_eq!(U256::div_ceil_(U256::MAX, pow2(255)), u(2));
+    }
+
+    #[test]
+    #[should_panic(expected = "value must be positive")]
+    fn u256_ilog2_of_zero_panics() {
+        U256::ilog2_(U256::ZERO);
+    }
+
+    #[test]
+    #[should_panic(expected = "must be positive and base")]
+    fn u256_ilog_of_zero_panics() {
+        U256::ilog_(U256::ZERO, 10);
+    }
+
+    #[test]
+    #[should_panic(expected = "must be positive and base")]
+    fn u256_ilog_with_base_one_panics() {
+        U256::ilog_(u(5), 1);
+    }
+
+    #[test]
+    fn from_zero_and_from_references() {
+        assert_eq!(Arbi::from(U256::ZERO), Arbi::zero());
+        assert_eq!(Arbi::from(I256::ZERO), Arbi::zero());
+        assert_eq!(Arbi::from(&U256::ZERO), 0);
+        assert_eq!(Arbi::from(&I256::ZERO), 0);
+        assert_eq!(Arbi::from(&u(u128::MAX)), u128::MAX);
+        assert_eq!(Arbi::from(&i(i128::MIN)), i128::MIN);
+        assert_eq!(Arbi::from(&pow2(200)), Arbi::one() << 200u32);
+        assert_eq!(
+            Arbi::from(&-I256::from_raw(pow2(200))),
+            -(Arbi::one() << 200u32)
+        );
+    }
+
+    #[cfg(target_pointer_width = "64")]
+    #[test]
+    fn uniform_dice_stay_in_range() {
+        let (mut rng, _) = crate::util::test::get_seedable_rng();
+
+        let x = pow2(200) + u(7);
+        assert_eq!(get_uniform_u256_die(x, x, &mut rng), x);
+        let y = -I256::from_raw(x);
+        assert_eq!(get_uniform_i256_die(y, y, &mut rng), y);
+
+        // About half of the candidates are rejected with this range.
+        let (min, max) = (u(3), pow2(255) + u(3));
+        for _ in 0..256 {
+            let sample = get_uniform_u256_die(min, max, &mut rng);
+            assert!(min <= sample && sample <= max);
+        }
+        let (min, max) = (i(-5), i(5));
+        for _ in 0..256 {
+            let sample = get_uniform_i256_die(min, max, &mut rng);
+            assert!(min <= sample && sample <= max);
+        }
+    }
+
+    #[test]
+    fn compare_with_256_bit_integers() {
+        let big = Arbi::one() << 300u32;
+        let neg_big = -(Arbi::one() << 300u32);
+        let (three, five) = (Arbi::from(3), Arbi::from(5));
+        let (neg_three, neg_five) = (Arbi::from(-3), Arbi::from(-5));
+        let neg_pow2_200 = -I256::from_raw(pow2(200));
+
+        // Zero operand
+        assert_eq!(Arbi::zero().cmp_with(U256::ZERO), Ordering::Equal);
+        assert_eq!(Arbi::zero().cmp_with(I256::ZERO), Ordering::Equal);
+        assert_eq!(five.cmp_with(U256::ZERO), Ordering::Greater);
+        assert_eq!(five.cmp_with(I256::ZERO), Ordering::Greater);
+        assert_eq!(neg_five.cmp_with(U256::ZERO), Ordering::Less);
+        assert_eq!(neg_five.cmp_with(I256::ZERO), Ordering::Less);
+
+        // Different signs
+        assert_eq!(neg_five.cmp_with(u(3)), Ordering::Less);
+        assert_eq!(neg_big.cmp_with(i(3)), Ordering::Less);
+        assert_eq!(five.cmp_with(i(-3)), Ordering::Greater);
+        assert_eq!(three.cmp_with(neg_pow2_200), Ordering::Greater);
+
+        // Same sign, different number of digits
+        assert_eq!(five.cmp_with(pow2(200)), Ordering::Less);
+        assert_eq!(neg_five.cmp_with(neg_pow2_200), Ordering::Greater);
+        assert_eq!(big.cmp_with(u(1)), Ordering::Greater);
+        assert_eq!(big.cmp_with(U256::MAX), Ordering::Greater);
+        assert_eq!(neg_big.cmp_with(i(-1)), Ordering::Less);
+        assert_eq!(neg_big.cmp_with(I256::MIN), Ordering::Less);
+
+        // Same sign, same number of digits
+        assert_eq!(three.cmp_with(u(5)), Ordering::Less);
+        assert_eq!(three.cmp_with(i(5)), Ordering::Less);
+        assert_eq!(five.cmp_with(u(3)), Ordering::Greater);
+        assert_eq!(five.cmp_with(i(3)), Ordering::Greater);
+        assert_eq!(neg_three.cmp_with(i(-5)), Ordering::Greater);
+        assert_eq!(neg_five.cmp_with(i(-3)), Ordering::Less);
+        assert_eq!(five.cmp_with(u(5)), Ordering::Equal);
+        assert_eq!(neg_five.cmp_with(i(-5)), Ordering::Equal);
+    }
+
+    #[test]
+    #[allow(clippy::op_ref)]
+    fn comparison_operators_with_256_bit_integers() {
+        macro_rules! check {
+            ($less:expr, $equal:expr, $greater:expr) => {{
+                let mut a = Arbi::from(5);
+
+                assert!(a == $equal && a != $less && a != $greater);
+                assert!(a > $less && a >= $equal && a < $greater);
+                assert_eq!(a.partial_cmp(&$less), Some(Ordering::Greater));
+
+                assert!($equal == a && $less != a && $greater != a);
+                assert!($less < a && $equal <= a && $greater > a);
+                assert_eq!($less.partial_cmp(&a), Some(Ordering::Less));
+
+                assert!(&a == $equal && &a != $less);
+                assert!(&a > $less && &a <= $equal && &a < $greater);
+
+                assert!(&mut a == $equal && &mut a != $greater);
+                assert!(&mut a > $less && &mut a >= $equal);
+                assert!(&mut a < $greater);
+            }};
+        }
+        check!(u(3), u(5), pow2(200));
+        check!(-I256::from_raw(pow2(200)), i(5), i(7));
+    }
+}

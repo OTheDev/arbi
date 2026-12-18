@@ -1016,3 +1016,67 @@ impl Arbi {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MAX: Digit = Digit::MAX;
+
+    /// Integer with little-endian `digits` followed by the digit `top`
+    fn value(digits: &[Digit], top: Digit) -> Arbi {
+        let mut digits = digits.to_vec();
+        digits.push(top);
+        Arbi::from_slice(&digits, false)
+    }
+
+    #[test]
+    fn muldigit_into_longer_and_aligned_slices() {
+        let cases: [(&[Digit], &[Digit], Digit); 11] = [
+            (&[0, 0], &[MAX], MAX),
+            (&[MAX, 0], &[MAX], MAX),
+            (&[MAX, MAX], &[MAX], MAX),
+            (&[MAX, MAX], &[1], 1),
+            (&[5, 9], &[7], 3),
+            (&[0, MAX], &[MAX], 0),
+            (&[0, 0, 0, 1], &[1, 2], MAX),
+            (&[MAX], &[MAX], MAX),
+            (&[3], &[2], 1),
+            (&[MAX, MAX], &[MAX, MAX], MAX),
+            (&[9, 8, 7], &[MAX, 0, 5], 4),
+        ];
+        for (r, a, b) in cases {
+            let product = value(a, 0) * b;
+
+            let mut sum = r.to_vec();
+            let carry = s_add_muldigit(&mut sum, a, b);
+            assert!(carry <= 1 || a.len() == r.len());
+            assert_eq!(value(&sum, carry), value(r, 0) + &product);
+
+            // r - a b = diff - borrow * B^{r.len()}
+            let mut diff = r.to_vec();
+            let borrow = s_sub_muldigit(&mut diff, a, b);
+            assert!(borrow <= 1 || a.len() == r.len());
+            assert_eq!(value(&diff, 0) + product, value(r, borrow));
+        }
+    }
+
+    #[test]
+    fn imul_digit_add_digit() {
+        let cases: [(&[Digit], Digit, Digit); 8] = [
+            (&[], 5, 9),
+            (&[0], MAX, MAX),
+            (&[MAX], MAX, MAX),
+            (&[MAX], 0, 7),
+            (&[3, 4], 5, 6),
+            (&[MAX, MAX], MAX, MAX),
+            (&[MAX, 1], 2, 0),
+            (&[MAX, 0, MAX, 7], MAX - 1, MAX),
+        ];
+        for (r, a, k) in cases {
+            let mut product = r.to_vec();
+            let carry = s_imul_digit_add_digit(&mut product, a, k);
+            assert_eq!(value(&product, carry), value(r, 0) * a + k);
+        }
+    }
+}

@@ -86,17 +86,41 @@ impl IntoArbiLikeArray<$max_size> for $int {
 
 for_all_ints_with_metadata!(impl_into_arbi_like_array);
 
-#[cfg(not(target_pointer_width = "64"))]
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{DDigit, SDDigit};
+
+    #[test]
+    fn test_double_digit() {
+        let x: DDigit = ((7 as DDigit) << Digit::BITS) | 9;
+        let stack = x.into_arbi_like_array();
+        assert_eq!(stack.length(), 2);
+        assert!(!stack.is_negative());
+        assert_eq!(stack.digits(), &[9, 7]);
+
+        let stack = (-(x as SDDigit)).into_arbi_like_array();
+        assert_eq!(stack.length(), 2);
+        assert!(stack.is_negative());
+        assert_eq!(stack.digits(), &[9, 7]);
+
+        let stack = SDDigit::MIN.into_arbi_like_array();
+        assert_eq!(stack.length(), 2);
+        assert!(stack.is_negative());
+        assert_eq!(stack.digits(), &[0, 1 << (Digit::BITS - 1)]);
+
+        let stack = ArbiLikeArray::from(Digit::MAX);
+        assert_eq!(stack.length(), 1);
+        assert!(!stack.is_negative());
+        assert_eq!(stack.digits(), &[Digit::MAX]);
+    }
 
     #[test]
     fn test_zero() {
         let x: i32 = 0;
         let stack = x.into_arbi_like_array();
         assert_eq!(stack.length(), 0);
-        assert_eq!(stack.is_negative(), false);
+        assert!(!stack.is_negative());
         assert!(stack.digits().is_empty());
     }
 
@@ -105,7 +129,7 @@ mod tests {
         let x: i32 = 42;
         let stack = x.into_arbi_like_array();
         assert_eq!(stack.length(), 1);
-        assert_eq!(stack.is_negative(), false);
+        assert!(!stack.is_negative());
         assert_eq!(stack.digits(), &[42]);
     }
 
@@ -114,16 +138,17 @@ mod tests {
         let x: i32 = -42;
         let stack = x.into_arbi_like_array();
         assert_eq!(stack.length(), 1);
-        assert_eq!(stack.is_negative(), true);
+        assert!(stack.is_negative());
         assert_eq!(stack.digits(), &[42]);
     }
 
+    #[cfg(not(target_pointer_width = "64"))]
     #[test]
     fn test_large_unsigned() {
         let x: u64 = 0xFFFF_FFFF_0000_0000;
         let stack = x.into_arbi_like_array();
         assert_eq!(stack.length(), 2);
-        assert_eq!(stack.is_negative(), false);
+        assert!(!stack.is_negative());
         assert_eq!(stack.digits(), &[0, 0xFFFF_FFFF]);
     }
 }
