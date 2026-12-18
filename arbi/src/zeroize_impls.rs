@@ -24,7 +24,7 @@ use zeroize::Zeroize;
 ///   freeing the old memory without overwriting it. Reserving enough capacity
 ///   up front (see [`Arbi::with_capacity_bits()`]) may avoid this.
 /// - Arithmetic may use temporary storage, such as scratch space for
-///   very large integer multiplication and division, that is freed without
+///   integer multiplication and division, that is freed without
 ///   being overwritten.
 /// - Values moved or returned by value may leave their inline digits behind on
 ///   the stack (for small integers).
