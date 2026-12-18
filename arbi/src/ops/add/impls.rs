@@ -879,7 +879,8 @@ mod tests {
             for b_neg in [false, true] {
                 let mut vec: Vec<Digit> = Vec::new();
                 let neg = s_iadd_signed_digit_vec(&mut vec, true, b, b_neg);
-                let expected: &[Digit] = if b == 0 { &[] } else { &[b] };
+                let digit = [b];
+                let expected: &[Digit] = if b == 0 { &[] } else { &digit };
                 assert_eq!(vec.as_slice(), expected);
                 assert_eq!(neg, b_neg && b != 0);
             }
