@@ -31,7 +31,7 @@ pub trait RandomArbi {
     /// \\( [0, \\; \text{upper_excl})\\).
     ///
     /// # Panic
-    /// Panics if `upper_excl` is zero.
+    /// Panics if `upper_excl` is zero or negative.
     fn gen_uarbi_under(&mut self, upper_excl: &Arbi) -> Arbi;
 }
 
@@ -81,7 +81,7 @@ impl<T: Rng + ?Sized> RandomArbi for T {
     }
 
     fn gen_uarbi_under(&mut self, upper_excl: &Arbi) -> Arbi {
-        if upper_excl.is_zero() {
+        if upper_excl.is_zero() || upper_excl.is_negative() {
             panic!("void range")
         }
         let bits = upper_excl.size_bits();
@@ -125,6 +125,14 @@ mod tests {
     fn test_gen_uarbi_under_where_upper_is_zero() {
         let mut rng = StepRng::new(42, 0);
         let upper_excl = Arbi::zero();
+        let _ = rng.gen_uarbi_under(&upper_excl);
+    }
+
+    #[test]
+    #[should_panic(expected = "void range")]
+    fn test_gen_uarbi_under_where_upper_is_negative() {
+        let mut rng = StepRng::new(42, 0);
+        let upper_excl = Arbi::from(-5);
         let _ = rng.gen_uarbi_under(&upper_excl);
     }
 

@@ -142,8 +142,11 @@ impl Arbi {
     /// // nonnegative integers) are treated as false.
     /// assert_eq!(a.test_bit(14), false);
     /// ```
+    #[allow(clippy::useless_conversion)]
     pub fn test_bit(&self, i: BitCount) -> bool {
-        let digit_idx = (i / Digit::BITS as BitCount) as usize;
+        let digit_idx: usize = (i / Digit::BITS as BitCount)
+            .try_into()
+            .unwrap_or(usize::MAX);
         if self.size() <= digit_idx {
             self.is_negative()
         } else if !self.is_negative() {
@@ -256,16 +259,10 @@ impl Arbi {
             match i.cmp(&f) {
                 Ordering::Less => { /* Already clear */ }
                 Ordering::Equal => {
-                    // Clear bit f
-                    self.vec[f_digit_idx] &= !(Digit::from(1u32) << f_bit_idx);
-                    // For f's digit: add 1 only to bits more significant than f
-                    let high_m = !((Digit::from(1u32) << (f_bit_idx + 1)) - 1);
-                    let sum = (self.vec[f_digit_idx] & high_m)
-                        .wrapping_add(Digit::from(1u32) << (f_bit_idx + 1));
-                    let mut carry =
-                        (sum & high_m) < (self.vec[f_digit_idx] & high_m);
-                    self.vec[f_digit_idx] =
-                        (self.vec[f_digit_idx] & !high_m) | (sum & high_m);
+                    // Clearing bit f of -|x| gives -|x| - 2^f = -(|x| + 2^f)
+                    let (sum, mut carry) = self.vec[f_digit_idx]
+                        .overflowing_add(Digit::from(1u32) << f_bit_idx);
+                    self.vec[f_digit_idx] = sum;
                     // Propagate carry if needed
                     if carry {
                         for digit in &mut self.vec[f_digit_idx + 1..] {
@@ -536,6 +533,21 @@ mod tests {
         }
 
         #[test]
+        fn test_test_bit_index_beyond_usize_digits() {
+            // The digit index does not fit in a usize
+            for shift in [37_u32, 70, 100, 127] {
+                let i: BitCount = (1 as BitCount) << shift;
+                for v in [1_i128, 12345, i128::MAX] {
+                    assert!(!Arbi::from(v).test_bit(i));
+                    assert!(Arbi::from(-v).test_bit(i));
+                }
+                assert!(!Arbi::zero().test_bit(i));
+            }
+            assert!(!Arbi::from(1).test_bit(BitCount::MAX));
+            assert!(Arbi::from(-1).test_bit(BitCount::MAX));
+        }
+
+        #[test]
         fn test_test_bit_size_lte_digit_idx_positive() {
             check_test_bit(2794480102, 32);
             check_test_bit(3213823657745546596, 64);
@@ -654,6 +666,27 @@ mod tests {
             let mut a = Arbi::from(v);
             a.clear_bit(i as BitCount);
             assert_eq!(a, clear_i128_bit(v, i));
+        }
+
+        #[test]
+        fn test_clear_lowest_set_bit_of_negative_at_top_of_digit() {
+            // The lowest set bit of the magnitude is the top bit of a digit
+            check_clear_bit(i32::MIN as i128, 31);
+            check_clear_bit(i64::MIN as i128, 63);
+            check_clear_bit(-(1_i128 << 95), 95);
+            check_clear_bit(-(3_i128 << 63), 63);
+            check_clear_bit(-(3_i128 << 31), 31);
+            let mut a = Arbi::from(i128::MIN);
+            a.clear_bit(127);
+            assert_eq!(a, -(Arbi::one() << 128_u32));
+            // Every bit of every power of two and neighbours
+            for shift in 0..126_u32 {
+                for v in [-(1_i128 << shift), -(3_i128 << shift)] {
+                    for i in 0..127 {
+                        check_clear_bit(v, i);
+                    }
+                }
+            }
         }
 
         #[test]

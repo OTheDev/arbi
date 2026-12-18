@@ -23,7 +23,7 @@ impl Arbi {
     /// assert_eq!(b.div_ceil_ref(&d), 4);
     /// ```
     pub fn div_ceil_ref(&self, rhs: &Self) -> Self {
-        if self.is_zero() {
+        if self.is_zero() && !rhs.is_zero() {
             return Arbi::zero();
         }
 
@@ -71,6 +71,18 @@ mod tests {
     use crate::util::qdigit::get_uniform_sqdigit_die;
     use crate::util::test::{get_seedable_rng, get_uniform_die, Distribution};
     use crate::{Arbi, SDDigit, SDigit, SQDigit};
+
+    #[test]
+    #[should_panic(expected = "Division by zero attempt.")]
+    fn zero_by_zero_panics() {
+        let _ = Arbi::zero().div_ceil_ref(&Arbi::zero());
+    }
+
+    #[test]
+    #[should_panic(expected = "Division by zero attempt.")]
+    fn zero_by_zero_in_place_panics() {
+        Arbi::zero().div_ceil_mut(&Arbi::zero());
+    }
 
     #[test]
     fn in_place() {

@@ -153,7 +153,13 @@ impl Arbi {
 
         self.set_negative(has_minus_sign);
 
-        Self::extend_with_str_radix(&mut self.vec, base_digits, base_value)?;
+        if let Err(error) =
+            Self::extend_with_str_radix(&mut self.vec, base_digits, base_value)
+        {
+            // Not a negative zero nor digits of only part of the string
+            self.make_zero();
+            return Err(error);
+        }
 
         #[cfg(debug_assertions)]
         {
@@ -782,6 +788,22 @@ mod tests {
                     Arbi::from_str_radix(&bad, base),
                     Err(ParseError::InvalidDigit)
                 ));
+            }
+        }
+    }
+
+    #[test]
+    fn value_is_zero_after_an_invalid_digit() {
+        for s in ["-z", "-12z", "12z", "-123456789012345678901234567890z"] {
+            for base in [10, 16] {
+                let mut x = Arbi::from(-7);
+                assert!(matches!(
+                    x.assign_str_radix(s, base),
+                    Err(ParseError::InvalidDigit)
+                ));
+                assert!(x.is_zero());
+                assert!(!x.is_negative());
+                assert_eq!(x, Arbi::zero());
             }
         }
     }
