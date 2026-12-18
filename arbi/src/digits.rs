@@ -52,6 +52,23 @@ enum Storage {
 #[derive(Clone)]
 pub(crate) struct Digits(Storage);
 
+#[cfg(feature = "zeroize")]
+impl zeroize::Zeroize for Digits {
+    fn zeroize(&mut self) {
+        match &mut self.0 {
+            Storage::Inline { neg, len, buf, .. } => {
+                buf.zeroize();
+                len.zeroize();
+                neg.zeroize();
+            }
+            Storage::Heap { neg, vec, .. } => {
+                vec.zeroize();
+                neg.zeroize();
+            }
+        }
+    }
+}
+
 impl Digits {
     /// Number of digits that can be stored without a memory allocation.
     pub(crate) const INLINE_CAPACITY: usize = INLINE_CAPACITY;

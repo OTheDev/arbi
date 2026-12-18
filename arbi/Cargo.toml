@@ -25,6 +25,7 @@ rust-version = "1.65"
 num-traits = { version = "0.2.19", optional = true, default-features = false }
 rand = { version = "0.8.5", optional = true }
 serde_core = { version = "1.0.220", optional = true, default-features = false, features = ["alloc"] }
+zeroize = { version = "1.8", optional = true, default-features = false, features = ["alloc"] }
 
 [dev-dependencies]
 rand = { version = "0.8.5", features = ["std_rng"] }
@@ -42,4 +43,5 @@ std = ["num-traits?/std", "serde_core?/std"] # for std::error::Error implementat
 rand = ["dep:rand"] # for random number generation
 num-traits = ["dep:num-traits"] # for implementations of num-traits traits
 serde = ["dep:serde_core"] # for Serialize and Deserialize implementations
+zeroize = ["dep:zeroize"] # for the Zeroize implementation
 nightly = [] # for nightly bench, dev only
