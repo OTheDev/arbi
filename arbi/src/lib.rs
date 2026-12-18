@@ -57,6 +57,7 @@ mod right_shift;
 mod serde_impls;
 mod sign;
 mod size;
+mod sum_product;
 mod to_double;
 mod to_integral;
 mod to_string;

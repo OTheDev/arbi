@@ -138,6 +138,18 @@ impl Digits {
         })
     }
 
+    #[inline(always)]
+    pub(crate) const fn from_nonzero_digit(digit: Digit, neg: bool) -> Self {
+        assert!(digit != 0);
+        Self(Storage::Inline {
+            neg,
+            len: 1,
+            zero: 0,
+            pad: 0,
+            buf: [digit, 0],
+        })
+    }
+
     /// Return an empty sequence with space for at least `capacity` digits.
     ///
     /// No memory allocation occurs if `capacity <= Digits::INLINE_CAPACITY`.
