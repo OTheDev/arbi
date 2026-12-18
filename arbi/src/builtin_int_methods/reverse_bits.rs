@@ -1,42 +1,49 @@
 use crate::{Arbi, DDigit, Digit};
 
-/* TODO IMPORTANT: bug */
-
 impl Arbi {
-    // # Examples
-    // ```
-    // use arbi::Arbi;
-    // let a = Arbi::from(0x12345678_u32);
-    // assert_eq!(a.reverse_bits(), 0x12345678_u32.reverse_bits());
-    // ```
-    /// Reverses the order of bits in the absolute value of the integer.
-    ///
-    /// The least significant bit becomes the most significant bit, second least
-    /// significant bit becomes second most-significant bit, etc.
+    /// Reverses the order of the bits of the absolute value of the integer,
+    /// taken as [`Arbi::size()`] digits.
     ///
     /// The sign remains unchanged.
     ///
     /// # Complexity
     /// \\( O(n) \\)
+    #[deprecated(
+        since = "0.10.2",
+        note = "the result depends on the target's digit size. There is no replacement"
+    )]
     pub fn reverse_bits(mut self) -> Self {
-        self.reverse_bits_mut();
+        self.reverse_bits_in_place();
         self
     }
 
-    // # Examples
-    // ```
-    // use arbi::Arbi;
-    // let mut a = Arbi::from(0x12345678_u32);
-    // a.reverse_bits_mut();
-    // assert_eq!(a, 0x12345678_u32.reverse_bits());
-    // ```
-    /// Reverses the order of bits in the absolute value of the integer.
-    ///
-    /// The least significant bit becomes the most significant bit, second least
-    /// significant bit becomes second most-significant bit, etc.
+    /// Reverses the order of the bits of the absolute value of the integer,
+    /// taken as [`Arbi::size()`] digits.
     ///
     /// The sign remains unchanged.
+    #[deprecated(
+        since = "0.10.2",
+        note = "the result depends on the target's digit size. There is no replacement"
+    )]
     pub fn reverse_bits_mut(&mut self) {
+        self.reverse_bits_in_place();
+    }
+
+    /// Reverses the order of the bits of the absolute value of the integer,
+    /// taken as [`Arbi::size()`] digits.
+    ///
+    /// The sign remains unchanged.
+    #[deprecated(
+        since = "0.10.2",
+        note = "the result depends on the target's digit size. There is no replacement"
+    )]
+    pub fn reverse_bits_ref(&self) -> Self {
+        let mut ret = self.clone();
+        ret.reverse_bits_in_place();
+        ret
+    }
+
+    fn reverse_bits_in_place(&mut self) {
         if let Some(value) = self.vec.as_inline() {
             // At most two digits, as one double digit
             let reversed = if self.vec.len() == 2 {
@@ -58,27 +65,10 @@ impl Arbi {
         }
         self.trim();
     }
-
-    // # Examples
-    // ```
-    // use arbi::Arbi;
-    // let a = Arbi::from(0x12345678_u32);
-    // let b: Arbi = a.reverse_bits_ref();
-    // assert_eq!(b, 0x12345678_u32.reverse_bits());
-    // ```
-    /// Reverses the order of bits in the absolute value of the integer.
-    ///
-    /// The least significant bit becomes the most significant bit, second least
-    /// significant bit becomes second most-significant bit, etc.
-    ///
-    /// The sign remains unchanged.
-    pub fn reverse_bits_ref(&self) -> Self {
-        let ret = self.clone();
-        ret.reverse_bits()
-    }
 }
 
 #[cfg(test)]
+#[allow(deprecated)]
 mod tests {
     use crate::util::test::{get_seedable_rng, get_uniform_die, Distribution};
     use crate::Arbi;
