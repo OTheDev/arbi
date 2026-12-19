@@ -1511,6 +1511,65 @@ mod fft {
         }
     }
 
+    #[test]
+    fn mul_unbalanced_dispatches_to_fft() {
+        use crate::ops::mul::MUL_FFT_UNBALANCED_RATIO;
+
+        let (mut rng, _) = get_seedable_rng();
+        let n = MUL_FFT_CUTOFF + 1;
+        let p = MUL_FFT_UNBALANCED_RATIO * n;
+        for m in [
+            n + 1,
+            n + n / 7,
+            2 * n,
+            p - 1,
+            p,
+            p + 1,
+            p + n / 3,
+            p + n,
+            p + n + 3,
+            2 * p,
+        ] {
+            let a = pattern(&mut rng, m, 0);
+            let b = pattern(&mut rng, n, 0);
+            let expected = mul_without_fft(&a, &b);
+
+            for (x, y) in [(&a, &b), (&b, &a)] {
+                let mut r: Vec<Digit> = (0..m + n).map(|_| rng.gen()).collect();
+                let mut scratch: Vec<Digit> =
+                    (0..scratch_size(x.len(), y.len()))
+                        .map(|_| rng.gen())
+                        .collect();
+                s_mul_general(&mut r, x, y, &mut scratch);
+                assert_eq!(to_arbi(&r), expected, "m = {m}");
+            }
+            assert_eq!(to_arbi(&a) * to_arbi(&b), expected, "m = {m}");
+        }
+    }
+
+    #[test]
+    fn mul_unbalanced_last_piece_longer_operand_is_cut_again() {
+        use crate::ops::mul::MUL_FFT_UNBALANCED_RATIO;
+
+        // The last piece has `last` > MUL_FFT_CUTOFF digits
+        // Short argument has n > MUL_FFT_UNBALANCED_RATIO * last digits
+        // Product of last piece calculated in pieces of
+        // MUL_FFT_UNBALANCED_RATIO * last digits.
+        let (mut rng, _) = get_seedable_rng();
+        let last = MUL_FFT_CUTOFF + 1;
+        let n = MUL_FFT_UNBALANCED_RATIO * last + last / 2;
+        let m = MUL_FFT_UNBALANCED_RATIO * n + last;
+        let a = pattern(&mut rng, m, 0);
+        let b = pattern(&mut rng, n, 0);
+        let expected = mul_without_fft(&a, &b);
+
+        let mut r: Vec<Digit> = (0..m + n).map(|_| rng.gen()).collect();
+        let mut scratch: Vec<Digit> =
+            (0..scratch_size(m, n)).map(|_| rng.gen()).collect();
+        s_mul_general(&mut r, &a, &b, &mut scratch);
+        assert!(to_arbi(&r) == expected);
+    }
+
     fn mul_without_fft(a: &[Digit], b: &[Digit]) -> Arbi {
         const PIECE: usize = MUL_FFT_CUTOFF / 2;
         const _: () =

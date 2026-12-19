@@ -10,7 +10,8 @@ use crate::ops::div::impls::s_idivrem_digit;
 use crate::ops::mul::fft::s_mul_fft;
 use crate::ops::mul::{scratch_size, square_scratch_size};
 use crate::ops::mul::{
-    MUL_FFT_CUTOFF, MUL_KARATSUBA_CUTOFF, MUL_TOOMCOOK3_CUTOFF,
+    MUL_FFT_CUTOFF, MUL_FFT_UNBALANCED_RATIO, MUL_KARATSUBA_CUTOFF,
+    MUL_TOOMCOOK3_CUTOFF,
 };
 use crate::ops::shl::impls::s_add_shl;
 use crate::ops::shr::impls::s_ishr;
@@ -723,6 +724,9 @@ into pieces of n digits, except the last which will have m mod n < n digits.
 The product of smaller operand (n digits) with the last piece (m mod n < n)
 digits is also an unbalanced multiplication, which can be computed by applying
 this function recursively.
+
+When the smaller operand has more than MUL_FFT_CUTOFF digits, see
+s_mul_fft_unbalanced() instead.
 */
 pub(crate) fn s_mul_general(
     r: &mut [Digit],
@@ -740,6 +744,10 @@ pub(crate) fn s_mul_general(
     }
     if m == n {
         s_mul_aligned(r, a, b, scratch);
+        return;
+    }
+    if n > MUL_FFT_CUTOFF {
+        s_mul_fft_unbalanced(r, a, b, scratch);
         return;
     }
 
@@ -760,6 +768,46 @@ pub(crate) fn s_mul_general(
             s_mul_general(piece, b, a_i, scratch);
         }
         s_iadd(&mut r[i * n..m + n], piece);
+    }
+}
+
+/// r[0:m+n] = a[0:m] * b[0:n], m > n > MUL_FFT_CUTOFF
+/*
+MCA Section 1.3.5: "If evaluation-interpolation algorithms are used, the cost
+depends mainly on the size of the result, that is m + n, so we have M(m, n) <=
+M((m + n)/2), at least approximately. We can do better than M((m + n)/2) if n
+is much smaller than m..." Exercise 1.16: "For an integer k >= 2 and
+multiplication of two numbers of size k n and n, show that the trivial strategy
+which performs k multiplications, each n x n, is not the best possible in the
+FFT range."
+
+FFTMulMod (Algo 2.4) outputs C = A B mod (2^n + 1), same as
+A B if A B < 2^n + 1. So compute m x n prod directly if m <=
+MUL_FFT_UNBALANCED_RATIO n. If not, cut big operand into subsets/pieces of
+MUL_FFT_UNBALANCED_RATIO n digits (except for maybe the last), similar to
+the "trival strategy" in section 1.3.5 but with longer pieces...
+*/
+fn s_mul_fft_unbalanced(
+    r: &mut [Digit],
+    a: &[Digit],
+    b: &[Digit],
+    scratch: &mut [Digit],
+) {
+    let (m, n) = (a.len(), b.len());
+    debug_assert!(m > n && n > MUL_FFT_CUTOFF);
+    let p = MUL_FFT_UNBALANCED_RATIO * n;
+    if m <= p {
+        s_mul_fft(r, a, b, scratch);
+        return;
+    }
+
+    let (buffer, scratch) = scratch.split_at_mut(p + n);
+    s_mul_fft(&mut r[..p + n], &a[..p], b, scratch);
+    r[p + n..m + n].fill(0);
+    for (i, a_i) in a.chunks(p).enumerate().skip(1) {
+        let piece = &mut buffer[..a_i.len() + n];
+        s_mul_general(piece, a_i, b, scratch);
+        s_iadd(&mut r[i * p..m + n], piece);
     }
 }
 
