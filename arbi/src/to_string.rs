@@ -1,4 +1,5 @@
 use crate::from_string::{configs::BASE_MBS, BaseMbs};
+use crate::ops::div::barrett::BarrettDivisor;
 use crate::Base;
 use crate::{Arbi, Digit, Pow};
 use alloc::string::String;
@@ -10,6 +11,16 @@ use core::convert::TryInto;
 /// Determined empirically via `tune_divide_and_conquer_cutoff` below. Revisit
 /// each time division code becomes faster.
 const TO_STRING_DIVIDE_AND_CONQUER_CUTOFF: usize = 24;
+
+/// Applies when the base is not a power of two. Cutoff unit is in `Digit`s.
+///
+/// Determined empirically.
+const TO_STRING_BARRETT_CUTOFF: usize = 1500;
+
+/// Applies when the base is not a power of two. Cutoff unit is in `Digit`s.
+///
+/// Determined empirically.
+const TO_STRING_BARRETT_MIN_SIZE: usize = 16000;
 
 /// `reciprocal_word()` of normalized `base_pow_mbs`.
 const BASE_POW_MBS_RECIPROCALS: [Digit; 37] = {
@@ -378,6 +389,162 @@ impl Arbi {
         );
     }
 
+    /// MCA Algorithm 1.26 FastIntegerOutput with
+    /// (Q, R) <- DivRem(A, B^k) step calculated using
+    /// Algorithm 2.5 BarrettDivRem, which is "attractive when many divisions
+    /// have to be made with the same divisor".
+    ///
+    /// In Algo 1.26, before (Q, R) <- DivRem(A, B^k) step, need to
+    /// "find k such that B^{2k-2} <= A < B^{2k}". Below, rather than finding
+    /// a k for each recursive call, sets k_{j} = 2 k_{j + 1}, j = 0, 1, ...,
+    /// with A < B^{2 k_0} for call at depth j. A = Q B^k + R, with Q, R < B^k for all k.
+    ///
+    /// The base-`base` digits of `a >= 0` are pushed onto `bytes`, LSDs first
+    /// with no leading zeros.
+    fn to_string_base_algo_invariant_divisors(
+        a: Arbi,
+        base: usize,
+        base_digits: &[u8; 36],
+        barrett_cutoff: usize,
+        cutoff: usize,
+        bytes: &mut Vec<u8>,
+    ) {
+        debug_assert!(barrett_cutoff >= 1 && cutoff >= 1);
+        debug_assert!(!base.is_power_of_two() && !a.is_negative());
+        debug_assert!(a.size() >= 2 * barrett_cutoff);
+
+        // Number of levels... (divisor of level j has approx.
+        // num_digits(A) / 2^{j+1} digits)
+        let mut levels = 1;
+        while (a.size() >> (levels + 1)) >= barrett_cutoff {
+            levels += 1;
+        }
+
+        // A < B^{len} <= B^{2 k_0}, with k_0 a multiple of 2^{levels - 1}
+        let len: usize = Self::size_base_with_size_bits_maybe_over_by_one(
+            base as u32,
+            a.size_bits(),
+        )
+        .try_into()
+        .unwrap_or(usize::MAX);
+        let unit = 1usize << (levels - 1);
+        let k_last = (len / 2 + len % 2 + unit - 1) / unit;
+
+        // B^{k_j} for j = levels - 1, ..., 0
+        let mut divisors: Vec<(usize, BarrettDivisor)> =
+            Vec::with_capacity(levels);
+        let mut scratch: Vec<Digit> = Vec::new();
+        let mut k = k_last;
+        let mut power = Arbi::from(base).pow(k);
+        for j in 0..levels {
+            let next = if j + 1 < levels {
+                Some(&power * &power)
+            } else {
+                None
+            };
+            divisors.push((k, BarrettDivisor::new(power, &mut scratch)));
+            match next {
+                Some(next) => {
+                    power = next;
+                    k *= 2;
+                }
+                None => break,
+            }
+        }
+        divisors.reverse();
+
+        Self::to_string_base_algo_invariant_divisors_rec(
+            a,
+            base,
+            base_digits,
+            &divisors,
+            &mut Vec::new(),
+            &mut scratch,
+            cutoff,
+            bytes,
+        );
+    }
+
+    /// `a < B^{2k}` where `(k, B^k)` is the first of `divisors`
+    /// `a < B^{k}` where `(k, B^k)` was the last divisor used if `divisors` is
+    /// empty.
+    /// If `divisors` is not empty, `a < B^{2k}` with (k, B^k) the first entry
+    /// of `divisors`. Otherwise, `a < B^{k}` with `(k, B^k)` the caller's
+    /// divisor (just used).
+    #[allow(clippy::too_many_arguments)]
+    fn to_string_base_algo_invariant_divisors_rec(
+        a: Arbi,
+        base: usize,
+        base_digits: &[u8; 36],
+        divisors: &[(usize, BarrettDivisor)],
+        powers: &mut Vec<(usize, Arbi)>,
+        scratch: &mut Vec<Digit>,
+        cutoff: usize,
+        bytes: &mut Vec<u8>,
+    ) {
+        let ((k, divisor), divisors) = match divisors.split_first() {
+            Some(((k, divisor), rest)) => ((*k, divisor), rest),
+            None => {
+                Self::to_string_base_algo_divide_and_conquer(
+                    a,
+                    base,
+                    base_digits,
+                    powers,
+                    cutoff,
+                    bytes,
+                );
+                return;
+            }
+        };
+
+        // Q = 0, R = A
+        if a < *divisor.divisor() {
+            Self::to_string_base_algo_invariant_divisors_rec(
+                a,
+                base,
+                base_digits,
+                divisors,
+                powers,
+                scratch,
+                cutoff,
+                bytes,
+            );
+            return;
+        }
+
+        // (Q, R) <- DivRem(A, B^k)
+        let (q, r) = divisor.divrem(&a, scratch);
+        drop(a);
+
+        // r <- FastIntegerOutput(R)
+        let start = bytes.len();
+        Self::to_string_base_algo_invariant_divisors_rec(
+            r,
+            base,
+            base_digits,
+            divisors,
+            powers,
+            scratch,
+            cutoff,
+            bytes,
+        );
+
+        // 0^{k - len(r)}
+        bytes.resize(start + k, b'0');
+
+        // FastIntegerOutput(Q)
+        Self::to_string_base_algo_invariant_divisors_rec(
+            q,
+            base,
+            base_digits,
+            divisors,
+            powers,
+            scratch,
+            cutoff,
+            bytes,
+        );
+    }
+
     pub(crate) fn to_string_base_(
         &self,
         base: Base,
@@ -425,12 +592,21 @@ impl Arbi {
                 base_digits,
                 &mut bytes,
             );
-        } else {
+        } else if self.size() < TO_STRING_BARRETT_MIN_SIZE {
             Self::to_string_base_algo_divide_and_conquer(
                 self.clone(),
                 base,
                 base_digits,
                 &mut Vec::new(),
+                cutoff,
+                &mut bytes,
+            );
+        } else {
+            Self::to_string_base_algo_invariant_divisors(
+                self.abs_ref(),
+                base,
+                base_digits,
+                TO_STRING_BARRETT_CUTOFF,
                 cutoff,
                 &mut bytes,
             );
@@ -937,6 +1113,112 @@ pub(crate) mod tests {
             let negative = (-a.clone()).to_string_base(b);
             assert!(negative.strip_prefix('-') == Some(expected.as_str()));
             assert!(Arbi::from_str_base(&expected, b).unwrap() == a);
+        }
+    }
+
+    fn invariant_divisors(
+        a: &Arbi,
+        base: usize,
+        barrett_cutoff: usize,
+        cutoff: usize,
+    ) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        Arbi::to_string_base_algo_invariant_divisors(
+            a.clone(),
+            base,
+            BASE_DIGITS_LOWER_BYTES,
+            barrett_cutoff,
+            cutoff,
+            &mut bytes,
+        );
+        bytes
+    }
+
+    #[test]
+    fn invariant_divisors_smoke() {
+        use crate::util::test::random_arbi;
+
+        let (mut rng, _) = get_seedable_rng();
+        for base in general_bases() {
+            for (barrett_cutoff, cutoff) in [(1, 1), (2, 5), (7, 3), (19, 24)] {
+                let die_bits = get_uniform_die(
+                    2 * barrett_cutoff * Digit::BITS as usize,
+                    (2 * barrett_cutoff + 70) * Digit::BITS as usize,
+                );
+                for _ in 0..6 {
+                    let a = random_arbi(die_bits.sample(&mut rng)).abs();
+                    if a.size() < 2 * barrett_cutoff {
+                        continue;
+                    }
+                    let actual =
+                        invariant_divisors(&a, base, barrett_cutoff, cutoff);
+                    assert!(
+                        actual == generic(&a, base),
+                        "base {}, cutoffs ({}, {}), size {}",
+                        base,
+                        barrett_cutoff,
+                        cutoff,
+                        a.size()
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn invariant_divisors_around_powers() {
+        for base in [3usize, 10, 21, 36] {
+            let b = base as u32;
+            for exponent in [143usize, 262, 301, 587] {
+                let power = Arbi::from(b).pow(exponent);
+                for a in [
+                    &power - 1,
+                    power.clone(),
+                    &power + 1,
+                    &power * (b - 1),
+                    &power * &power - 1,
+                    &power * &power,
+                    &power * &power + &power,
+                ] {
+                    for barrett_cutoff in [1, 2, 4] {
+                        if a.size() < 2 * barrett_cutoff {
+                            continue;
+                        }
+                        let actual =
+                            invariant_divisors(&a, base, barrett_cutoff, 2);
+                        assert!(
+                            actual == generic(&a, base),
+                            "base {}, exponent {}, cutoff {}",
+                            base,
+                            exponent,
+                            barrett_cutoff
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn invariant_divisors_through_public_api() {
+        use crate::util::test::random_arbi;
+
+        let size_bits = TO_STRING_BARRETT_MIN_SIZE * Digit::BITS as usize + 77;
+        for base in [10usize, 7] {
+            let a = random_arbi(size_bits).abs();
+            assert!(a.size() >= TO_STRING_BARRETT_MIN_SIZE);
+            let mut expected = divide_and_conquer(
+                &a,
+                base,
+                TO_STRING_DIVIDE_AND_CONQUER_CUTOFF,
+            );
+            expected.reverse();
+            let expected = String::from_utf8(expected).unwrap();
+
+            let b: Base = base.try_into().unwrap();
+            assert!(a.to_string_base(b) == expected);
+            let negative = (-a).to_string_base(b);
+            assert!(negative.strip_prefix('-') == Some(expected.as_str()));
         }
     }
 

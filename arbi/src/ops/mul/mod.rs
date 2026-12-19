@@ -15,6 +15,7 @@ pub(crate) const MUL_SQUARE_KARATSUBA_CUTOFF: usize = 31;
 pub(crate) const MUL_SQUARE_TOOMCOOK3_CUTOFF: usize = 440;
 pub(crate) const MUL_FFT_CUTOFF: usize = 1790;
 pub(crate) const MUL_SQUARE_FFT_CUTOFF: usize = 1790;
+pub(crate) const MUL_FFT_UNBALANCED_RATIO: usize = 6;
 
 pub(crate) fn karatsuba_aligned_scratch_size(n: usize) -> usize {
     let k = (n + 1) / 2;
@@ -46,6 +47,19 @@ pub(crate) fn scratch_size(m: usize, n: usize) -> usize {
         0
     } else if m == n {
         aligned_scratch_size(n)
+    } else if n > MUL_FFT_CUTOFF {
+        // s_mul_fft_unbalanced()
+        let p = MUL_FFT_UNBALANCED_RATIO * n;
+        if m <= p {
+            fft::fft_scratch_size(m + n)
+        } else {
+            let last = m % p;
+            p + n
+                + core::cmp::max(
+                    fft::fft_scratch_size(p + n),
+                    if last == 0 { 0 } else { scratch_size(last, n) },
+                )
+        }
     } else {
         2 * n + core::cmp::max(aligned_scratch_size(n), scratch_size(n, m % n))
     }

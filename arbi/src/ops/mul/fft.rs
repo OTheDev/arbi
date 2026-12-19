@@ -43,8 +43,8 @@ use super::{
 };
 use crate::comparisons::s_cmp;
 use crate::ops::add::impls::{
-    s_iadd, s_iadd_aligned, s_iadd_digit, s_isub, s_isub_aligned, s_isub_digit,
-    s_sub_aligned,
+    s_iadd, s_iadd_aligned, s_iadd_digit, s_isub, s_isub_aligned,
+    s_isub_aligned_from_other, s_isub_digit, s_sub_aligned,
 };
 use crate::ops::shl::impls::s_shl;
 use crate::Digit;
@@ -409,13 +409,19 @@ fn fft_mul_mod_impl_scratch_size(k: u32, M: usize, square: bool) -> usize {
     // tmp     : 2 ndash + 1
     // product2: 2 len
     // temp_sum: (K - 1) M + len + 1
+    // temp_sum_neg: (K - 1) M + len + 1
     // step (8): scratch of one product, or square, of len digits
     let (b, step_8) = if square {
         (0, square_scratch_size(len))
     } else {
         (K * len, aligned_scratch_size(len))
     };
-    K * len + b + (2 * ndash + 1) + 2 * len + ((K - 1) * M + len + 1) + step_8
+    K * len
+        + b
+        + (2 * ndash + 1)
+        + 2 * len
+        + 2 * ((K - 1) * M + len + 1)
+        + step_8
 }
 
 /// Used for the decomposition steps (1) and (2) of Algorithm 2.4, Brent and
@@ -500,6 +506,7 @@ fn s_fft_mul_mod_impl(
     let (tmp, scratch) = scratch.split_at_mut(2 * ndash + 1);
     let (prod, scratch) = scratch.split_at_mut(2 * len);
     let (temp_sum, scratch) = scratch.split_at_mut((K - 1) * M + len + 1);
+    let (temp_sum_neg, scratch) = scratch.split_at_mut((K - 1) * M + len + 1);
 
     // (4) for j from 0 to K - 1 do
     for j in 0..K {
@@ -538,9 +545,11 @@ fn s_fft_mul_mod_impl(
     // (vector c is stored in a)
     s_backward_fft(a, len, 0, 1, K, log_omega, tmp);
 
-    // temp_sum used to sum c_j iteratively as each is computed. Two's
-    // complement representation is used as c_j < 0 possible at step (13)
+    // temp_sum and temp_sum_neg are used to sum c_j iteratively as each is
+    // computed. Those c_j >= 0 after (13) added to temp_sum, those c_j < 0
+    // have their absolute values added to temp_sum_neg.
     temp_sum.fill(0);
+    temp_sum_neg.fill(0);
     let (cj, tmp) = tmp.split_at_mut(len);
     // (10) for j from 0 to K - 1 do
     for j in 0..K {
@@ -554,30 +563,23 @@ fn s_fft_mul_mod_impl(
         // i.e. if floor(c_j / 2^{2M}) = c_j[2 M:] >= j + 1 then
         let bound = [(j + 1) as Digit];
         let subtract = s_cmp(&cj[2 * M..], &bound) != Ordering::Less;
+        // (14) C = sum_{j=0}^{K-1} c_j 2^{jM}
         if subtract {
             // (13) c_j <- c_j - (2^n' + 1)
             //
-            // Since c_j in [1, 2^n'], MSD of c_j - 1 is 0. Setting it to
-            // Digit::MAX subtracts 2^n' with wrapping.
-            s_isub_digit(cj, 1);
-            cj[ndash] = Digit::MAX;
-            // c_j is now negative in two's complement, in len digits.
-        }
-        // (14) C = sum_{j=0}^{K-1} c_j 2^{jM}
-        //
-        // Add c_j 2^{jM} to temp_sum (with sign extension)
-        s_iadd(&mut temp_sum[j * M..], cj);
-        if subtract {
-            s_isub_digit(&mut temp_sum[j * M + len..], 1);
+            // Since c_j in [1, 2^n'], |c_j - (2^n' + 1)| = -c_j mod (2^n' + 1)
+            s_negate_mod(cj);
+            s_iadd(&mut temp_sum_neg[j * M..], cj);
+        } else {
+            s_iadd(&mut temp_sum[j * M..], cj);
         }
     }
-    // sum in temp_sum. To complete, reduce sum modulo 2^n + 1.
-    let negative = temp_sum[temp_sum.len() - 1] >> (Digit::BITS - 1) != 0;
+    // sum = temp_sum - temp_sum_neg. To complete, reduce sum modulo 2^n + 1.
+    let negative = s_cmp(temp_sum, temp_sum_neg) == Ordering::Less;
     if negative {
-        for d in temp_sum.iter_mut() {
-            *d = !*d;
-        }
-        s_iadd_digit(temp_sum, 1);
+        s_isub_aligned_from_other(temp_sum, temp_sum_neg);
+    } else {
+        s_isub_aligned(temp_sum, temp_sum_neg);
     }
     // |sum| = lo + 2^n hi = lo - hi mod (2^n + 1)
     //
