@@ -31,7 +31,7 @@ None are enabled by default.
 | Feature      | Enable it if you need to                                                                                     | Depends on                                                  |
 | ------------ | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------- |
 | `std`        | use the `std::error::Error` implementations for error types (it is not used for other purposes)              |                                                             |
-| `rand`       | generate random integers                                                                                     | [rand](https://docs.rs/rand/latest/rand/)                   |
+| `rand_*`     | generate random integers. Specify `rand_0_8`, `rand_0_9` or `rand_0_10` for that version of rand (`rand_0_10` requires Rust 1.85, above arbi's MSRV of 1.65) | [rand](https://docs.rs/rand/latest/rand/)                   |
 | `serde`      | serialize and deserialize integers                                                                           | [serde](https://docs.rs/serde/latest/serde/)                |
 | `num-traits` | use integers with generic code written against the `num-traits` traits                                       | [num-traits](https://docs.rs/num-traits/latest/num_traits/) |
 | `zeroize`    | overwrite integers with zeros, for example so that secrets do not stay in memory. Operations on `Arbi` integers are, in general, not constant-time. A constant-time API for modular arithmetic is in the works.                             | [zeroize](https://docs.rs/zeroize/latest/zeroize/)          |

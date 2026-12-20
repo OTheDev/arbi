@@ -393,14 +393,15 @@ mod tests_size_base_with_size_bits {
     }
 
     #[test]
-    #[cfg(feature = "rand")]
+    #[cfg(feature = "rand_0_8")]
     fn smoke_size_with_size_base_large() {
-        use crate::{Arbi, RandomArbi};
+        use crate::rand_0_8::RandomArbi;
+        use crate::Arbi;
 
         let (mut rng, _) = get_seedable_rng();
 
         for _ in 0..1000 {
-            let arbi = rng.gen_iarbi(2420);
+            let arbi = rng.random_arbi_signed_bits(2420);
             if arbi == 0 {
                 continue;
             }
