@@ -1041,10 +1041,11 @@ mod algorithms {
 mod fft {
     use crate::ops::mul::fft::{
         bitrev, fft_mul_mod_scratch_size, fft_ndash, fft_parameters,
-        fft_scratch_size, fft_square_mod_scratch_size, fft_square_scratch_size,
-        s_backward_fft, s_canonical_mod, s_fft_mul_mod, s_fft_square_mod,
-        s_forward_fft, s_iadd_mod, s_imul_mod, s_isquare_mod, s_mul_fft,
-        s_negate_mod, s_set_shl_mod, s_shl_mod, s_square_fft, s_sub_mod,
+        fft_product_parameters, fft_scratch_size, fft_square_mod_scratch_size,
+        fft_square_scratch_size, s_backward_fft, s_canonical_mod,
+        s_fft_mul_mod, s_fft_square_mod, s_forward_fft, s_iadd_mod, s_imul_mod,
+        s_isquare_mod, s_mul_fft, s_mul_fft_given, s_negate_mod, s_set_shl_mod,
+        s_shl_mod, s_shl_sqrt2_mod, s_square_fft, s_sub_mod,
     };
     use crate::ops::mul::impls::{
         s_mul_aligned, s_mul_general, s_mul_toomcook3_aligned,
@@ -1343,7 +1344,7 @@ mod fft {
             for m in 1..=40usize {
                 let ndash = fft_ndash(k, m) * Digit::BITS as usize;
                 assert!(ndash >= 2 * m * Digit::BITS as usize + k as usize);
-                assert_eq!(ndash % (1usize << k), 0);
+                assert_eq!(2 * ndash % (1usize << k), 0);
             }
         }
     }
@@ -1351,7 +1352,7 @@ mod fft {
     #[test]
     fn fft_mul_mod_definition() {
         let (mut rng, _) = get_seedable_rng();
-        for k in 1..=7u32 {
+        for k in 1..=8u32 {
             for m in [1usize, 2, 3, 5, 8] {
                 let nd = m << k;
                 let mut top = vec![0; nd + 1];
@@ -1376,6 +1377,108 @@ mod fft {
                 let b = pattern(&mut rng, 1, 0);
                 assert_fft_mul_mod(&a, &b, k, m);
             }
+        }
+    }
+
+    #[test]
+    fn shl_sqrt2_mod_definition() {
+        let (mut rng, _) = get_seedable_rng();
+        for ndash in [1usize, 2, 3, 6] {
+            let n_bits = ndash * BITS;
+            let modulus = modulus(ndash);
+            let sqrt2 = (Arbi::one() << (3 * n_bits / 4))
+                - (Arbi::one() << (n_bits / 4));
+            assert_eq!((&sqrt2 * &sqrt2) % &modulus, 2);
+
+            let mut r = vec![0; ndash + 1];
+            let mut p: Vec<Digit> = (0..ndash + 1).map(|_| rng.gen()).collect();
+            let mut tmp: Vec<Digit> = (0..ndash).map(|_| rng.gen()).collect();
+            for a in residues(&mut rng, ndash) {
+                for exp in 0..2 * n_bits {
+                    s_shl_sqrt2_mod(&mut r, &a, exp, &mut p, &mut tmp);
+                    let expected =
+                        ((to_arbi(&a) << exp) % &modulus * &sqrt2) % &modulus;
+                    assert_eq!(
+                        r,
+                        residue(&expected, ndash),
+                        "ndash = {ndash}, exp = {exp}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn fft_product_parameters_hold_the_product() {
+        for len in (2..3000).chain([4391, 9001, 71993, 300011, 1700000]) {
+            let (k, m, d) = fft_product_parameters(len);
+            let n = m << k;
+            if d == 0 {
+                assert!(n >= len, "len = {len}");
+            } else {
+                assert_eq!(n + d, len, "len = {len}");
+                assert!(d <= n && d <= len / 8, "len = {len}");
+            }
+        }
+    }
+
+    #[test]
+    fn mul_fft_from_residues() {
+        let (mut rng, _) = get_seedable_rng();
+        for (k, m, d) in
+            [(3u32, 5usize, 1usize), (3, 5, 9), (4, 7, 40), (5, 3, 96)]
+        {
+            let n = m << k;
+            let len = n + d;
+            for a_len in [len / 2, len - d, d] {
+                let b_len = len - a_len;
+                for which_a in 0..NUM_PATTERNS {
+                    for which_b in 0..NUM_PATTERNS {
+                        let a = pattern(&mut rng, a_len, which_a);
+                        let b = pattern(&mut rng, b_len, which_b);
+                        let expected = to_arbi(&a) * to_arbi(&b);
+
+                        let mut r: Vec<Digit> =
+                            (0..len).map(|_| rng.gen()).collect();
+                        let scratch_size = n
+                            + 1
+                            + core::cmp::max(
+                                fft_mul_mod_scratch_size(k, m),
+                                2 * d + aligned_scratch_size(d),
+                            );
+                        let mut scratch: Vec<Digit> =
+                            (0..scratch_size).map(|_| rng.gen()).collect();
+                        s_mul_fft_given(&mut r, &a, &b, k, m, d, &mut scratch);
+                        assert_eq!(
+                            to_arbi(&r),
+                            expected,
+                            "k = {k}, m = {m}, d = {d}, a_len = {a_len}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn mul_fft_from_residues_product_is_power_of_beta() {
+        for (k, m) in [(3u32, 5usize), (4, 7)] {
+            let n = m << k;
+            let d = 2;
+            let mut a = vec![0; n / 2 + 1];
+            a[n / 2] = 1;
+            let b = a.clone();
+            let mut r = vec![Digit::MAX; n + d];
+            let mut scratch = vec![
+                0;
+                n + 1
+                    + core::cmp::max(
+                        fft_mul_mod_scratch_size(k, m),
+                        2 * d + aligned_scratch_size(d),
+                    )
+            ];
+            s_mul_fft_given(&mut r, &a, &b, k, m, d, &mut scratch);
+            assert_eq!(to_arbi(&r), to_arbi(&a) * to_arbi(&b));
         }
     }
 
@@ -1587,6 +1690,50 @@ mod fft {
             }
         }
         sum
+    }
+
+    #[test]
+    fn fft_mul_mod_step_8_by_algorithm_2_4() {
+        use crate::ops::mul::fft::{fft_step_8_parameters, FFT_STEP_8_CUTOFF};
+
+        let (mut rng, _) = get_seedable_rng();
+        let k = 8u32;
+        let m = 127;
+        let ndash = fft_ndash(k, m);
+        assert!(ndash >= FFT_STEP_8_CUTOFF && ndash % 16 == 0);
+        let (k8, m8) = fft_step_8_parameters(ndash).unwrap();
+        assert_eq!(m8 << k8, ndash);
+
+        let nd = m << k;
+        let mut top = vec![0; nd + 1];
+        top[nd] = 1;
+        let a = pattern(&mut rng, nd, 0);
+        let b = pattern(&mut rng, nd, 1);
+        for (x, y) in [(&a, &b), (&a, &a), (&b, &top), (&top, &top)] {
+            let mut prod = mul_without_fft(x, y).vec;
+            prod.resize(2 * nd + 2, 0);
+            let mut expected = to_arbi(&prod[..nd])
+                - to_arbi(&prod[nd..2 * nd])
+                + to_arbi(&prod[2 * nd..]);
+            if expected.is_negative() {
+                expected += modulus(nd);
+            }
+
+            let mut c: Vec<Digit> = (0..nd + 1).map(|_| rng.gen()).collect();
+            let mut scratch: Vec<Digit> = (0..fft_mul_mod_scratch_size(k, m))
+                .map(|_| rng.gen())
+                .collect();
+            s_fft_mul_mod(&mut c, x, y, k, m, &mut scratch);
+            assert!(to_arbi(&c) == expected);
+            if core::ptr::eq(x, y) {
+                let mut scratch: Vec<Digit> =
+                    (0..fft_square_mod_scratch_size(k, m))
+                        .map(|_| rng.gen())
+                        .collect();
+                s_fft_square_mod(&mut c, x, k, m, &mut scratch);
+                assert!(to_arbi(&c) == expected);
+            }
+        }
     }
 
     #[test]

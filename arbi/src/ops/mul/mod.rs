@@ -9,12 +9,12 @@ mod test;
 /*
 Cutoff unit = `Digit`
 */
-pub(crate) const MUL_KARATSUBA_CUTOFF: usize = 26;
+pub(crate) const MUL_KARATSUBA_CUTOFF: usize = 25;
 pub(crate) const MUL_TOOMCOOK3_CUTOFF: usize = 270;
 pub(crate) const MUL_SQUARE_KARATSUBA_CUTOFF: usize = 31;
 pub(crate) const MUL_SQUARE_TOOMCOOK3_CUTOFF: usize = 440;
-pub(crate) const MUL_FFT_CUTOFF: usize = 1790;
-pub(crate) const MUL_SQUARE_FFT_CUTOFF: usize = 1790;
+pub(crate) const MUL_FFT_CUTOFF: usize = 1550;
+pub(crate) const MUL_SQUARE_FFT_CUTOFF: usize = 1220;
 pub(crate) const MUL_FFT_UNBALANCED_RATIO: usize = 6;
 
 pub(crate) fn karatsuba_aligned_scratch_size(n: usize) -> usize {

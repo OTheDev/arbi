@@ -14,14 +14,15 @@ Notation from the book:
     K, k        K = 2^k
     M           n = M K. A, B are decomposed into K blocks of M bits
     n'          blocks multiplied modulo 2^n' + 1
-    θ           θ = 2^{n'/K}
+    θ           θ = 2^{n'/K}, or sqrt(2)^{2n'/K} (see fft_ndash())
     ω           ω = θ^2, principal K-th root of unity
     a, b, c     vectors, K residues modulo 2^n' + 1
 
 In Brent and Zimmermann, n, M, n' are in bits. Below, we treat each as multiples
-of Digit::BITS so that variables n, M, ndash are in Digits. Since θ, ω are
-powers of 2, variables log_theta and log_omega represent their exponents (below,
-lg and log always denote binary logarithm unless stated otherwise).
+of Digit::BITS so that variables n, M, ndash are in Digits. Since ω is a power
+of 2 and θ a power of sqrt(2), variables log_omega and log_sqrt2_theta represent
+their exponents (below, lg and log always denote binary logarithm unless stated
+otherwise).
 
     Residues modulo 2^n' + 1 are stored in ndash + 1 digits; in [0, 2^n'].
     Modulo 2^n' + 1, we have 2^n' = -1.
@@ -35,7 +36,7 @@ Below we define (own notation):
 
 #![allow(non_snake_case)]
 
-use super::impls::s_mul_aligned;
+use super::impls::{s_add_muldigit, s_mul_aligned};
 use super::square::s_square;
 use super::{
     aligned_scratch_size, square_scratch_size, MUL_FFT_CUTOFF,
@@ -237,24 +238,55 @@ pub(crate) fn s_reduce_mod(a: &mut [Digit], product2: &[Digit]) {
 
 /// a <- a b mod (2^n' + 1)
 /// num_digits(product2) = 2 ndash + 2
+///
+/// With a = a_lo + a_msd β^ndash and b = b_lo + b_msd β^ndash,
+///
+/// ```text
+/// a b = a_lo b_lo + (a_msd b_lo + b_msd a_lo) β^ndash + a_msd b_msd β^{2 ndash}
+/// ```
+///
+/// and the MSD of a residue is 0 unless residue = 2^n', so prod ndash by ndash
+/// digits.
 pub(crate) fn s_imul_mod(
     a: &mut [Digit],
     b: &[Digit],
     product2: &mut [Digit],
     scratch: &mut [Digit],
 ) {
-    s_mul_aligned(product2, a, b, scratch);
+    let ndash = a.len() - 1;
+    let (a_lo, a_msd) = (&a[..ndash], a[ndash]);
+    let (b_lo, b_msd) = (&b[..ndash], b[ndash]);
+    s_mul_aligned(product2, a_lo, b_lo, scratch);
+    product2[2 * ndash] = 0;
+    product2[2 * ndash + 1] = 0;
+    if a_msd != 0 || b_msd != 0 {
+        // 3 remaining blocks
+        s_add_muldigit(&mut product2[ndash..], b_lo, a_msd);
+        s_add_muldigit(&mut product2[ndash..], a_lo, b_msd);
+        s_add_muldigit(&mut product2[2 * ndash..], &[a_msd], b_msd);
+    }
     s_reduce_mod(a, product2);
 }
 
 /// a <- a^2 mod (2^n' + 1)
 /// num_digits(product2) = 2 ndash + 2
+///
+/// See s_imul_mod(), with b = a.
 pub(crate) fn s_isquare_mod(
     a: &mut [Digit],
     product2: &mut [Digit],
     scratch: &mut [Digit],
 ) {
-    s_square(product2, a, scratch);
+    let ndash = a.len() - 1;
+    let (a_lo, a_msd) = (&a[..ndash], a[ndash]);
+    s_square(product2, a_lo, scratch);
+    product2[2 * ndash] = 0;
+    product2[2 * ndash + 1] = 0;
+    if a_msd != 0 {
+        s_add_muldigit(&mut product2[ndash..], a_lo, a_msd);
+        s_add_muldigit(&mut product2[ndash..], a_lo, a_msd);
+        s_add_muldigit(&mut product2[2 * ndash..], &[a_msd], a_msd);
+    }
     s_reduce_mod(a, product2);
 }
 
@@ -369,11 +401,42 @@ pub(crate) fn s_backward_fft(
     }
 }
 
+/// n' a multiple of this. See fft_ndash().
+fn fft_ndash_step(k: u32) -> usize {
+    // ndash * BITS multiple of K / 2 <==> ndash multiple of
+    // (K / 2) / gcd(K / 2, BITS).
+    core::cmp::max(1, (1usize << k) / (2 * BITS))
+}
+
 /// Step (3) of Algorithm 2.4 which states:
 ///
-/// "choose n' >= 2n/K + k, n' multiple of K"
+/// "choose n' >= 2n/K + k, n' multiple of K; let θ = 2^{n'/K}, ω = θ^2"
 ///
-/// Except, in digits.
+/// Difference being we are in digits and only having n' multiple of K/2.
+///
+/// See "A GMP-based Implementation of Schönhage-Strassen’s Large Integer
+/// Multiplication Algorithm". We use "the sqrt(2) trick" from section
+/// 2.4 of this paper by Gaudry, Kruppa and Zimmermann.
+///
+/// See https://dl.acm.org/doi/epdf/10.1145/1277548.1277572.
+///
+/// "(2^{3n/4} - 2^{n/4})^2 ≡ 2 (mod 2^n + 1), which is easily checked by
+/// expanding the square... In the case of the negacyclic transform, this allows
+/// a length 2^{k+1} transform, and sqrt(2) is used only in the weight signal."
+///
+/// θ must maintain θ^K = -1 mod (2^n' + 1) and if n' a multiple of 4...
+///
+/// ```text
+/// (2^{3n'/4} - 2^{n'/4})^2 = 2^{n'/2} (2^{n'/2} - 1)^2
+///                          = 2^{n'/2} (2^{n'} + 1 - 2^{n'/2 + 1})
+///                          = -2^{n' + 1}
+///                          = 2 mod (2^n' + 1)
+/// ```
+///
+/// so w/ sqrt(2) := 2^{3n'/4} - 2^{n'/4}, θ := sqrt(2)^{2n'/K} has
+/// θ^K = 2^{n'} = -1 and ω = θ^2 = 2^{2n'/K} is a pow-of-2. It's a principal
+/// K-th root of unity as ω^{K/2} = 2^{n'} = -1.
+/// θ a pow-of-2 if 2n'/K even as n' multiple of K.
 ///
 /// We make n' the least possible n' satisfying the above that is also a
 /// multiple of Digit::BITS.
@@ -383,11 +446,37 @@ pub(crate) fn s_backward_fft(
 pub(crate) fn fft_ndash(k: u32, M: usize) -> usize {
     debug_assert!(k >= 1);
     debug_assert!((k as usize) < BITS);
-    let K = 1usize << k;
-    // ndash * BITS multiple of K <==>  ndash multiple of K / gcd(K, BITS).
-    let step = core::cmp::max(1, K / BITS);
+    let step = fft_ndash_step(k);
     let ndash = 2 * M + 1;
     (ndash + step - 1) / step * step
+}
+
+/// r <- sqrt(2) 2^exp a mod (2^n' + 1), 0 <= exp < 2 n', where sqrt(2) =
+/// 2^{3n'/4} - 2^{n'/4} (see fft_ndash()).
+///
+/// As 2^{n'} = -1, -2^{n'/4} = 2^{5n'/4}...
+///
+/// ```text
+/// sqrt(2) 2^exp a = 2^{exp + 3n'/4} a + 2^{exp + 5n'/4} a
+/// ```
+///
+/// with exps reduced modulo 2 n' (2^{2n'} = 1).
+///
+/// num_digits(p) = ndash + 1, num_digits(tmp) >= ndash
+pub(crate) fn s_shl_sqrt2_mod(
+    r: &mut [Digit],
+    a: &[Digit],
+    exp: usize,
+    p: &mut [Digit],
+    tmp: &mut [Digit],
+) {
+    let ndash = a.len() - 1;
+    let n_bits = ndash * BITS;
+    debug_assert!(exp < 2 * n_bits && n_bits % 4 == 0);
+    let quarter = n_bits / 4;
+    s_shl_mod(p, a, (exp + 3 * quarter) % (2 * n_bits), tmp);
+    s_shl_mod(r, a, (exp + 5 * quarter) % (2 * n_bits), tmp);
+    s_iadd_mod(r, p);
 }
 
 /// Scratch size for s_fft_mul_mod()
@@ -410,11 +499,29 @@ fn fft_mul_mod_impl_scratch_size(k: u32, M: usize, square: bool) -> usize {
     // product2: 2 len
     // temp_sum: (K - 1) M + len + 1
     // temp_sum_neg: (K - 1) M + len + 1
-    // step (8): scratch of one product, or square, of len digits
+    // step (8): scratch of one product, or square, of ndash digits (see
+    // s_imul_mod(), s_isquare_mod()). >= len digits. Else, algo 2.4 w/ n = n'
+    // (see fft_step_8_parameters()).
     let (b, step_8) = if square {
-        (0, square_scratch_size(len))
+        (
+            0,
+            core::cmp::max(
+                square_scratch_size(ndash),
+                square_scratch_size(len),
+            ),
+        )
     } else {
-        (K * len, aligned_scratch_size(len))
+        (
+            K * len,
+            core::cmp::max(
+                aligned_scratch_size(ndash),
+                aligned_scratch_size(len),
+            ),
+        )
+    };
+    let step_8 = match fft_step_8_parameters(ndash) {
+        Some((k8, M8)) => fft_mul_mod_impl_scratch_size(k8, M8, square),
+        None => step_8,
     };
     K * len
         + b
@@ -492,13 +599,16 @@ fn s_fft_mul_mod_impl(
     // a_j = block(A, j, ..), b_j = block(B, j, ..).
 
     // (3) choose n' >= 2n/K + k, n' multiple of K; let θ = 2^{n'/K}, ω = θ^2
+    //
+    // n' a multiple of K / 2, see fft_ndash().
     let ndash = fft_ndash(k, M);
 
     debug_assert!(ndash * BITS >= 2 * M * BITS + k as usize);
-    debug_assert!(ndash * BITS % K == 0);
+    debug_assert!(2 * ndash * BITS % K == 0);
 
-    let log_theta = ndash * BITS / K;
-    let log_omega = 2 * log_theta;
+    // θ = sqrt(2)^{2n'/K} (see fft_ndash()), ω = θ^2 = 2^{2n'/K}
+    let log_sqrt2_theta = 2 * ndash * BITS / K;
+    let log_omega = log_sqrt2_theta;
 
     let len = ndash + 1;
     let (a, scratch) = scratch.split_at_mut(K * len);
@@ -511,15 +621,23 @@ fn s_fft_mul_mod_impl(
     // (4) for j from 0 to K - 1 do
     for j in 0..K {
         // (5) (a_j, b_j) <- (θ^j a_j, θ^j b_j) mod (2^n' + 1)
-        let exp = j * log_theta;
-        s_set_shl_mod(&mut a[j * len..][..len], block(A, j, K, M), exp, tmp);
-        if !square {
-            s_set_shl_mod(
-                &mut b[j * len..][..len],
-                block(B, j, K, M),
-                exp,
-                tmp,
-            );
+        //
+        // θ^j = sqrt(2)^t = 2^exp or sqrt(2) 2^exp, t < 2 n'
+        let t = j * log_sqrt2_theta;
+        let (exp, times_sqrt2) = (t / 2, t % 2 == 1);
+        for (x, X) in [(&mut *a, A), (&mut *b, B)] {
+            if x.is_empty() {
+                // Squaring
+                continue;
+            }
+            let xj = &mut x[j * len..][..len];
+            if times_sqrt2 {
+                let (residue, p) = prod.split_at_mut(len);
+                s_set_shl_mod(residue, block(X, j, K, M), 0, tmp);
+                s_shl_sqrt2_mod(xj, residue, exp, p, tmp);
+            } else {
+                s_set_shl_mod(xj, block(X, j, K, M), exp, tmp);
+            }
         }
     }
 
@@ -529,15 +647,26 @@ fn s_fft_mul_mod_impl(
         s_forward_fft(b, len, 0, 1, K, log_omega, tmp);
     }
 
+    // From MCA Section 2.3.3 Remark 1: "the "small" products at step 8... can
+    // be performed by the same algorithm applied recursively, but at some
+    // point (determined by details of the implementation) it will be more
+    // efficient to use a simpler algorithm".
+    let step_8 = fft_step_8_parameters(ndash);
     // (7) for j from 0 to K - 1 do
     for j in 0..K {
         // (8) c_j <- a_j b_j mod (2^n' + 1)
         // (c_j overwrites a_j)
         let aj = &mut a[j * len..][..len];
-        if square {
-            s_isquare_mod(aj, prod, scratch);
-        } else {
-            s_imul_mod(aj, &b[j * len..][..len], prod, scratch);
+        match step_8 {
+            Some((k8, M8)) => {
+                // Algo 2.4 with n = n'
+                let cj = &mut prod[..len];
+                let bj = if square { &*aj } else { &b[j * len..][..len] };
+                s_fft_mul_mod_impl(cj, aj, bj, square, k8, M8, scratch);
+                aj.copy_from_slice(cj);
+            }
+            None if square => s_isquare_mod(aj, prod, scratch),
+            None => s_imul_mod(aj, &b[j * len..][..len], prod, scratch),
         }
     }
 
@@ -555,9 +684,17 @@ fn s_fft_mul_mod_impl(
     for j in 0..K {
         // (11) c_j <- c_j / (K θ^j) mod (2^n' + 1)
         //
-        // 2^{2n'} = 1 ==> 1 / (K θ^j) = 2^{2n' - k - j n'/K}
-        let exp = 2 * ndash * BITS - k as usize - j * log_theta;
-        s_shl_mod(cj, &a[j * len..][..len], exp, tmp);
+        // θ^K = -1 ==> 1 / θ^j = θ^{2K - j}, and 1 / K = 2^{2n' - k}. With
+        // θ = sqrt(2)^{2n'/K}, 1 / (K θ^j) = sqrt(2)^t = 2^exp or
+        // sqrt(2) 2^exp, where t = (2K - j) (2n'/K) + 2 (2n' - k) - 4n'.
+        let t = (2 * K - j) * log_sqrt2_theta - 2 * k as usize;
+        let (exp, times_sqrt2) = (t / 2, t % 2 == 1);
+        let aj = &a[j * len..][..len];
+        if times_sqrt2 {
+            s_shl_sqrt2_mod(cj, aj, exp, &mut prod[..len], tmp);
+        } else {
+            s_shl_mod(cj, aj, exp, tmp);
+        }
         // (12) if c_j >= (j + 1) 2^{2M} then
         //
         // i.e. if floor(c_j / 2^{2M}) = c_j[2 M:] >= j + 1 then
@@ -608,11 +745,64 @@ fn mul_cost(len: u64) -> u64 {
     if len <= MUL_KARATSUBA_CUTOFF as u64 {
         len * len
     } else if len <= MUL_TOOMCOOK3_CUTOFF as u64 {
-        3 * mul_cost((len + 1) / 2) + 2 * len
+        mul_cost((len + 1) / 2)
+            .saturating_mul(3)
+            .saturating_add(2 * len)
     } else {
-        5 * mul_cost((len + 2) / 3 + 1) + 10 * len
+        mul_cost((len + 2) / 3 + 1)
+            .saturating_mul(5)
+            .saturating_add(10 * len)
     }
 }
+
+/// Cost estimate of Algo 2.4 w/ K = 2^k and n' with ndash digits. See
+/// fft_parameters().
+fn transform_cost(k: u32, ndash: usize) -> u64 {
+    let step_8 = match fft_step_8_parameters(ndash) {
+        Some((k8, M8)) => transform_cost(k8, fft_ndash(k8, M8)),
+        None => mul_cost(ndash as u64),
+    };
+    let ndash = ndash as u64;
+    (1u64 << k).saturating_mul(
+        step_8.saturating_add(
+            5 * (k as u64) * (ndash + TRANSFORM_COST_NDASH_OFFSET),
+        ),
+    )
+}
+
+pub(crate) const FFT_STEP_8_CUTOFF: usize = 250;
+
+/// (k, M) w/ n = M K = n' for calculating prod modulo 2^n' + 1 of step (8),
+/// Algo 2.4, n' of ndash digits. `None` if s_imul_mod(), s_isquare_mod() should
+/// be used instead.
+///
+/// Of the K = 2^k that divide n' (in digits) and for which the n' of the inner
+/// call < half of n', choose the one with least predicted cost.
+pub(crate) fn fft_step_8_parameters(ndash: usize) -> Option<(u32, usize)> {
+    if ndash < FFT_STEP_8_CUTOFF {
+        return None;
+    }
+    // (k, M, cost); k = 0 for none
+    let mut best = (0u32, 0usize, u64::MAX);
+    let k_max = core::cmp::min(ndash.trailing_zeros(), BITS as u32 - 1);
+    for k in 1..=k_max {
+        let M = ndash >> k;
+        let ndash_8 = fft_ndash(k, M);
+        if 2 * (ndash_8 + 1) < ndash {
+            let cost = transform_cost(k, ndash_8);
+            if cost < best.2 {
+                best = (k, M, cost);
+            }
+        }
+    }
+    if best.0 == 0 {
+        None
+    } else {
+        Some((best.0, best.1))
+    }
+}
+
+const TRANSFORM_COST_NDASH_OFFSET: u64 = 9;
 
 /// Return (k, M) such that K = 2^k, n = M K >= len digits (i.e. for a product
 /// of len digits). In other words, choose the transform for a product of len
@@ -626,15 +816,17 @@ fn mul_cost(len: u64) -> u64 {
 /// of executing Algorithm 2.4:
 ///
 /// ```text
-/// K mul_cost(ndash) + 5 K k ndash
+/// K step_8_cost(ndash) + 5 K k (ndash + 9)
 /// ```
 ///
-/// where K mul_cost(ndash) the K products modulo 2^n' + 1 of (8) and
-/// 5 K k ndash the transforms of (6) and (9); each transform is K k / 2
+/// where K step_8_cost(ndash) the K products modulo 2^n' + 1 of (8), with
+/// step_8_cost(ndash) = mul_cost(ndash) unless step (8) is by Algo 2.4
+/// (see fft_step_8_parameters()), and 5 K k (ndash + 9) the transforms of (6)
+/// and (9). Each transform is K k / 2
 /// butterfly operations and each butterfly operation involves several passes
-/// across ndash digits. Since n' is rounded up to a multiple of K, ndash
-/// depends on k.
-/// Constants in mul_cost and the 5 below were fit using timings/benchmarking.
+/// across ndash digits, plus some cost independent of ndash. As n' is
+/// rounded up to some multiple of K/2, ndash a function of k.
+/// Constants fit using timings/benchmarking.
 pub(crate) fn fft_parameters(len: usize) -> (u32, usize) {
     debug_assert!(len >= 1);
     // floor(log(len * BITS)) = floor(log(len)) + log(BITS)
@@ -645,9 +837,8 @@ pub(crate) fn fft_parameters(len: usize) -> (u32, usize) {
     for k in k_min..=k_max {
         let K = 1usize << k;
         let M = (len + K - 1) / K;
-        let ndash = fft_ndash(k, M) as u64;
-        let cost =
-            (K as u64).saturating_mul(mul_cost(ndash) + 5 * (k as u64) * ndash);
+        let ndash = fft_ndash(k, M);
+        let cost = transform_cost(k, ndash);
         if cost < best.2 {
             best = (k, M, cost);
         }
@@ -655,9 +846,86 @@ pub(crate) fn fft_parameters(len: usize) -> (u32, usize) {
     (best.0, best.1)
 }
 
+/// Return (k, M, d) for a prod of len digits. K = 2^k blocks of M digits
+/// each for Algo 2.4, with n = M K, [ d = len - n if n < len, 0
+/// otherwise ]
+///
+/// The n' of Algo 2.4 a multiple of K / 2 (see fft_ndash()), so the
+/// predicted cost of fft_parameters() is a step function of len. If len above
+/// step, more efficient to use Algo 2.4 with n at step below n < len. Follows
+/// "Harley's and Granlund's Tricks" from Section 2.5 of Gaudry, Kruppa, and
+/// Zimmermann: "first compute uv mod (2^N + 1), and second compute uv mod 2^h,
+/// by simply computing the plain integer product (u mod 2^h)(v mod 2^h)... The
+/// exact value of uv can be efficiently reconstructed by CRT from both
+/// values."
+///
+/// Prod P < β^len rebuilt from
+///
+/// ```text
+/// r1 = P mod (β^n + 1)    (Algo 2.4)
+/// r2 = P mod β^d          (prod. of operands modulo β^d)
+/// ```
+///
+/// where d = len - n <= n. Since 0 <= P < β^len <= β^d (β^n + 1),
+/// P = r1 + (β^n + 1) t with 0 <= t < β^d. Since β^n = 0 mod β^d, r2 = r1 + t
+/// mod β^d. That is,
+///
+/// ```text
+/// t = (r2 - r1) mod β^d
+/// P = r1 + β^n t + t
+/// ```
+///
+/// For each k, the candidate values of n are the largest multiples of M
+/// for which n' does not exceed the value for a length one or two times
+/// `fft_ndash_step(k)` digits shorter (this restriction is not from the
+/// paper). Since d <= len / 8, d cannot exceed the number of digits in
+/// either operand of a product of len digits whose longer operand is at
+/// most seven times the length of the shorter operand. It also cannot
+/// exceed n. The cost of computing the product modulo β^d is taken to be
+/// `mul_cost(d)`.
+pub(crate) fn fft_product_parameters(len: usize) -> (u32, usize, usize) {
+    debug_assert!(len >= 1);
+    // floor(log(len * BITS)) = floor(log(len)) + log(BITS)
+    let log = usize::BITS - 1 - len.leading_zeros() + BITS.trailing_zeros();
+    let k_min = core::cmp::max(1, (log / 2).saturating_sub(4));
+    let k_max = core::cmp::min(log / 2 + 3, BITS as u32 - 1);
+    let (k, M) = fft_parameters(len);
+    let mut best = (k, M, 0, transform_cost(k, fft_ndash(k, M)));
+    for k in k_min..=k_max {
+        let K = 1usize << k;
+        let step = fft_ndash_step(k);
+        let ndash_len = fft_ndash(k, (len + K - 1) / K);
+        for steps_less in 1..=2 {
+            // Greatest M with n' = ndash digits s.t. 2 M + 1 <= ndash
+            let ndash = match ndash_len.checked_sub(steps_less * step) {
+                Some(ndash) if ndash >= 3 => ndash,
+                _ => break,
+            };
+            let M = (ndash - 1) / 2;
+            let ndash = fft_ndash(k, M);
+            let n = M << k;
+            // ndash_len is the least n' for ceil(len / K) digit blocks, so
+            // that M < ceil(len / K)
+            debug_assert!(n < len);
+            let d = len - n;
+            if d > len / 8 {
+                break;
+            }
+            let cost =
+                transform_cost(k, ndash).saturating_add(mul_cost(d as u64));
+            if cost < best.3 {
+                best = (k, M, d, cost);
+            }
+        }
+    }
+    (best.0, best.1, best.2)
+}
+
 /// Step (8) either stays below the FFT cutoff or is on a shorter product. This
 /// is the mechanism that makes the FFT and the scratch size functions
-/// terminate.
+/// terminate. The product modulo β^d of fft_product_parameters() is on a
+/// shorter product as well with 2 d <= len / 4. For step (8) by Algo 2.4, see
+/// fft_step_8_parameters().
 fn step_8_is_smaller(k: u32, M: usize, len: usize, cutoff: usize) -> bool {
     let step_8_len = fft_ndash(k, M) + 1;
     step_8_len <= cutoff || 2 * step_8_len < len
@@ -667,14 +935,59 @@ fn step_8_is_smaller(k: u32, M: usize, len: usize, cutoff: usize) -> bool {
 pub(crate) fn fft_scratch_size(len: usize) -> usize {
     let (k, M) = fft_parameters(len);
     debug_assert!(step_8_is_smaller(k, M, len, MUL_FFT_CUTOFF));
-    (M << k) + 1 + fft_mul_mod_scratch_size(k, M)
+    let size = (M << k) + 1 + fft_mul_mod_scratch_size(k, M);
+
+    let (k, M, d) = fft_product_parameters(len);
+    if d == 0 {
+        return size;
+    }
+    debug_assert!(step_8_is_smaller(k, M, len, MUL_FFT_CUTOFF));
+    // Prod modulo β^d computed after Algo 2.4 done.
+    let low = 2 * d + aligned_scratch_size(d);
+    core::cmp::max(
+        size,
+        (M << k) + 1 + core::cmp::max(fft_mul_mod_scratch_size(k, M), low),
+    )
 }
 
 /// Scratch size for s_square_fft(), for a len-digits square.
 pub(crate) fn fft_square_scratch_size(len: usize) -> usize {
     let (k, M) = fft_parameters(len);
     debug_assert!(step_8_is_smaller(k, M, len, MUL_SQUARE_FFT_CUTOFF));
-    (M << k) + 1 + fft_square_mod_scratch_size(k, M)
+    let size = (M << k) + 1 + fft_square_mod_scratch_size(k, M);
+
+    let (k, M, d) = fft_product_parameters(len);
+    if d == 0 {
+        return size;
+    }
+    debug_assert!(step_8_is_smaller(k, M, len, MUL_SQUARE_FFT_CUTOFF));
+    let low = 2 * d + square_scratch_size(d);
+    core::cmp::max(
+        size,
+        (M << k) + 1 + core::cmp::max(fft_square_mod_scratch_size(k, M), low),
+    )
+}
+
+/// r[0:len] <- P, given c = P mod (β^n + 1) (n + 1 digits), and low[0:d] =
+/// P mod β^d, where 0 <= P < β^len, len = n + d, 1 <= d <= n.
+///
+/// See fft_product_parameters(). t overwrites low[0:d].
+fn s_set_from_residues(r: &mut [Digit], c: &[Digit], low: &mut [Digit]) {
+    let n = c.len() - 1;
+    let d = low.len();
+    let len = n + d;
+    debug_assert!(1 <= d && d <= n && r.len() >= len);
+
+    // t = (r2 - r1) mod β^d
+    s_isub_aligned(low, &c[..d]);
+    let t = &*low;
+    // P = r1 + β^n t + t
+    r[..=n].copy_from_slice(c);
+    r[n + 1..len].fill(0);
+    let carry = s_iadd(&mut r[n..len], t);
+    debug_assert!(!carry);
+    let carry = s_iadd(&mut r[..len], t);
+    debug_assert!(!carry);
 }
 
 /// r[0:len] = a * b where len = a.len() + b.len()
@@ -685,7 +998,8 @@ pub(crate) fn fft_square_scratch_size(len: usize) -> usize {
 /// product".
 ///
 /// "Bit size m" of the quote above corresponds to n of Algorithm 2.4. At least
-/// len digits ==> a b < 2^n + 1.
+/// len digits ==> a b < 2^n + 1. If fft_product_parameters() selects n < len,
+/// product calculated via a b mod (2^n + 1) and a b mod β^{len - n}.
 pub(crate) fn s_mul_fft(
     r: &mut [Digit],
     a: &[Digit],
@@ -694,10 +1008,41 @@ pub(crate) fn s_mul_fft(
 ) {
     let len = a.len() + b.len();
     debug_assert!(r.len() >= len);
-    let (k, M) = fft_parameters(len);
+    let (k, M, d) = match fft_product_parameters(len) {
+        (_, _, d) if d > core::cmp::min(a.len(), b.len()) => {
+            let (k, M) = fft_parameters(len);
+            (k, M, 0)
+        }
+        parameters => parameters,
+    };
+    s_mul_fft_given(r, a, b, k, M, d, scratch);
+}
+
+/// s_mul_fft(). See fft_product_parameters().
+pub(crate) fn s_mul_fft_given(
+    r: &mut [Digit],
+    a: &[Digit],
+    b: &[Digit],
+    k: u32,
+    M: usize,
+    d: usize,
+    scratch: &mut [Digit],
+) {
+    let len = a.len() + b.len();
+    debug_assert!(if d == 0 {
+        (M << k) >= len
+    } else {
+        (M << k) + d == len
+    });
     let (c, scratch) = scratch.split_at_mut((M << k) + 1);
     s_fft_mul_mod(c, a, b, k, M, scratch);
-    r[..len].copy_from_slice(&c[..len]);
+    if d == 0 {
+        r[..len].copy_from_slice(&c[..len]);
+    } else {
+        let (low, scratch) = scratch.split_at_mut(2 * d);
+        s_mul_aligned(low, &a[..d], &b[..d], scratch);
+        s_set_from_residues(r, c, &mut low[..d]);
+    }
 }
 
 /// r[0:len] = a^2 where len = 2 a.len()
@@ -708,8 +1053,14 @@ pub(crate) fn s_square_fft(
 ) {
     let len = 2 * a.len();
     debug_assert!(r.len() >= len);
-    let (k, M) = fft_parameters(len);
+    let (k, M, d) = fft_product_parameters(len);
     let (c, scratch) = scratch.split_at_mut((M << k) + 1);
     s_fft_square_mod(c, a, k, M, scratch);
-    r[..len].copy_from_slice(&c[..len]);
+    if d == 0 {
+        r[..len].copy_from_slice(&c[..len]);
+    } else {
+        let (low, scratch) = scratch.split_at_mut(2 * d);
+        s_square(low, &a[..d], scratch);
+        s_set_from_residues(r, c, &mut low[..d]);
+    }
 }
