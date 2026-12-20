@@ -9,9 +9,9 @@
 //!
 //! # Examples
 //! ```
+//! # extern crate rand010 as rand;
 //! use arbi::rand_0_10::RandomArbi;
 //! use arbi::{Arbi, Pow};
-//! # use rand010 as rand;
 //!
 //! use rand::distr::{Distribution, Uniform};
 //! use rand::{Rng, RngExt};
@@ -79,7 +79,9 @@
 //! #         Ok(())
 //! #     }
 //! # }
-//! # examples(&mut Counter(1));
+//! # fn main() {
+//! #     examples(&mut Counter(1));
+//! # }
 //! ```
 
 use rand010::{Rng, RngExt};
