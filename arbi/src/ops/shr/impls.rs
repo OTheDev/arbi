@@ -5,14 +5,18 @@ pub(crate) fn s_shr(r: &mut [Digit], a: &[Digit], shift: u32) -> Digit {
     debug_assert!(shift > 0 && shift < Digit::BITS);
     debug_assert!(r.len() >= a.len());
     debug_assert!(!a.is_empty());
-
     let compl = Digit::BITS - shift;
-    let mut carry: Digit = 0;
-    for (r_digit, &a_digit) in r[..a.len()].iter_mut().zip(a.iter()).rev() {
-        *r_digit = (a_digit >> shift) | carry;
-        carry = a_digit << compl;
+    let n = a.len();
+    // floor(a / 2^shift) = sum_{all i} floor(a_i / 2^shift) β^i
+    //                    + sum_{all i} (a_{i+1} 2^compl mod β) β^i,
+    // Digits over the two summations cover distinct bit indices.
+    for (r_digit, &a_digit) in r[..n].iter_mut().zip(a) {
+        *r_digit = a_digit >> shift;
     }
-    carry
+    for (r_digit, &a_digit) in r[..n - 1].iter_mut().zip(&a[1..]) {
+        *r_digit |= a_digit << compl;
+    }
+    a[0] << compl
 }
 
 pub(crate) fn s_ishr(a: &mut [Digit], shift: u32) -> Digit {

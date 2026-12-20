@@ -7,14 +7,18 @@ pub(crate) fn s_shl(r: &mut [Digit], a: &[Digit], shift: u32) -> Digit {
     debug_assert!(shift > 0 && shift < Digit::BITS);
     debug_assert!(r.len() >= a.len());
     debug_assert!(!a.is_empty());
-
     let compl = Digit::BITS - shift;
-    let mut carry: Digit = 0;
-    for (r_digit, &a_digit) in r.iter_mut().zip(a.iter()) {
-        *r_digit = (a_digit << shift) | carry;
-        carry = a_digit >> compl;
+    let n = a.len();
+    // a 2^shift = sum_{all i} (a_i 2^shift mod β) β^i
+    //           + sum_{all i} floor(a_i 2^shift / β) β^{i+1}
+    // Digits over the two summations cover distinct bit indices.
+    for (r_digit, &a_digit) in r[..n].iter_mut().zip(a) {
+        *r_digit = a_digit << shift;
     }
-    carry
+    for (r_digit, &a_digit) in r[1..n].iter_mut().zip(a) {
+        *r_digit |= a_digit >> compl;
+    }
+    a[n - 1] >> compl
 }
 
 #[allow(dead_code)]
