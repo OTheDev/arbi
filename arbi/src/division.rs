@@ -1,5 +1,6 @@
 use crate::digits::{DigitBuf, Digits};
 use crate::ops::add::impls::s_as_ddigit;
+use crate::ops::div::barrett;
 use crate::ops::div::divrem_scratch_size;
 use crate::ops::div::impls::s_divrem;
 use crate::ops::shl::impls::{s_ishl, s_shl};
@@ -667,6 +668,13 @@ impl Arbi {
             debug_assert_eq!(carry, 0);
             &b_on_heap
         };
+
+        if n >= barrett::DIVREM_DIVISOR_CUTOFF
+            && m >= barrett::DIVREM_QUOTIENT_CUTOFF
+            && barrett::s_divrem(q, a, b)
+        {
+            return;
+        }
 
         // No allocation if s_divrem_basecase() will be used
         let mut scratch: Vec<Digit> = vec![0; divrem_scratch_size(n, m)];

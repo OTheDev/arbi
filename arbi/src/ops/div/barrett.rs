@@ -9,6 +9,10 @@ const BITS: BitCount = Digit::BITS as BitCount;
 
 const RECIPROCAL_CUTOFF: usize = 32;
 const MODULAR_PRODUCT_CUTOFF: usize = 1000;
+pub(crate) const DIVREM_DIVISOR_CUTOFF: usize = 1000;
+pub(crate) const DIVREM_QUOTIENT_CUTOFF: usize = 6000;
+
+const _: () = assert!(RECIPROCAL_CUTOFF < DIVREM_DIVISOR_CUTOFF);
 
 /// (C, m) where C = A B mod (β^m + 1), 0 <= C <= β^m, m >= min_m, by Algo
 /// 2.4 FFTMulMod.
@@ -203,7 +207,7 @@ impl BarrettDivisor {
     ) -> (Arbi, Arbi) {
         debug_assert!(!a.is_negative());
         let n_bits = self.n as BitCount * BITS;
-        debug_assert!(a.size_bits() <= n_bits || (a >> n_bits) < self.b);
+        debug_assert!(a.size_bits() + self.e as BitCount <= 2 * n_bits);
         // (2) Q <- floor(A_1 I / β^n) where A 2^e = A_1 β^n + A_0
         let a_1 = a >> (n_bits - self.e as BitCount);
         let mut q = (a_1 * &self.i) >> n_bits;
@@ -234,6 +238,141 @@ impl BarrettDivisor {
         // (6) return (Q, R)
         (q, r)
     }
+}
+
+/// β^{len} R + X w/ X = x (len digits), R >= 0.
+fn append_low(r: &Arbi, x: &[Digit]) -> Arbi {
+    let mut digits = Vec::with_capacity(x.len() + r.size());
+    digits.extend_from_slice(x);
+    digits.extend_from_slice(&r.vec);
+    Arbi::from_digits(digits, false)
+}
+
+/// Q <- floor(A / B), A <- A mod B, where A is in `a` and B in `b`. Returns
+/// `false` if this guy did no work (q, a unchanged).
+///
+/// MSD of B nonzero. `q` should have num_digits(A) - num_digits(B) + 1
+pub(crate) fn s_divrem(q: &mut [Digit], a: &mut [Digit], b: &[Digit]) -> bool {
+    let len_a = a.iter().rposition(|&digit| digit != 0).map_or(0, |i| i + 1);
+    if len_a < b.len() {
+        return false;
+    }
+    match divrem(&a[..len_a], b) {
+        Some((quotient, remainder)) => {
+            q.fill(0);
+            q[..quotient.size()].copy_from_slice(&quotient.vec);
+            a.fill(0);
+            a[..remainder.size()].copy_from_slice(&remainder.vec);
+            true
+        }
+        None => false,
+    }
+}
+
+/// Quotient Q and remainder R of A = u divided by B = v. Returns `None` if B
+/// is a power of 2 or, for a quotient shorter than B, if the B_1 of
+/// [`divrem_short()`] is.
+///
+/// u, v have nonzero MSDs, num_digits(A) >= num_digits(B).
+fn divrem(u: &[Digit], v: &[Digit]) -> Option<(Arbi, Arbi)> {
+    let n = v.len();
+    let len_a = u.len();
+    debug_assert!(len_a >= n && n >= 1);
+    debug_assert!(u[len_a - 1] != 0 && v[n - 1] != 0);
+    // B >= β^{n-1}, A < β^{len_a} ==> Q < β^m
+    let m = len_a - n + 1;
+    let mut scratch: Vec<Digit> = Vec::new();
+
+    if m < n {
+        return divrem_short(u, v, m, &mut scratch);
+    }
+
+    let b = Arbi::from_slice(v, false);
+    if b.count_ones() == Some(1) {
+        return None;
+    }
+    let divisor = BarrettDivisor::new(b, &mut scratch);
+
+    // MCA Algo 1.9 UnbalancedDivision with RecursiveDivRem(.,B) steps done by
+    // MCA Algo 2.5 BarrettDivRem w/
+    // A = A_k β^{kn} + sum_0^{k-1} A_j β^{jn}, num_digits(A_k) = h,
+    // n <= h < 2n.
+    // A_k < β^{2n-1} <= β^n B and future dividends R β^n + A_j < β^n B since
+    // R < B.
+    let k = (len_a - n) / n;
+    let mut q = vec![0 as Digit; m];
+    let a_k = Arbi::from_slice(&u[k * n..], false);
+    // Q_k < β^{h-n+1}. If that's smaller next to B, the general division is
+    // cheaper than a step of Algorithm 2.5 with its products by n digits.
+    let (q_k, mut r) = if 2 * (a_k.size() + 1 - n) < n {
+        a_k.divrem(divisor.divisor())
+    } else {
+        divisor.divrem(&a_k, &mut scratch)
+    };
+    q[k * n..k * n + q_k.size()].copy_from_slice(&q_k.vec);
+    for j in (0..k).rev() {
+        let a = append_low(&r, &u[j * n..(j + 1) * n]);
+        let (q_j, r_j) = divisor.divrem(&a, &mut scratch);
+        q[j * n..j * n + q_j.size()].copy_from_slice(&q_j.vec);
+        r = r_j;
+    }
+    Some((Arbi::from_digits(q, false), r))
+}
+
+/// [`divrem()`] for Q < β^m w/ m < n = num_digits(B).
+///
+/// Let B' = B 2^e be normalized (i.e. β^n / 2 <= B' < β^n), A' = A 2^e, and
+/// s = n - m.
+///
+/// Write A' = A_1 β^s + A_0 and B' = B_1 β^s + B_0 with 0 <= A_0, B_0 < β^s
+/// so that β^m / 2 <= B_1 < β^m and A_1 < β^{2m}.
+///
+/// Let Qhat = floor(A_1 / B_1) and R_1 = A_1 - Qhat B_1.
+///
+/// Q <= Qhat <= Q + 2:
+///     A' / B' < (A_1 + 1) β^s / (B_1 β^s)
+///         ==> Q B_1 < A_1 + 1
+///         ==> Q <= Qhat.
+///     A' / (B_1 β^s) - A' / B' = (A' / B') (B_0 / (B_1 β^s)) < β^m / B_1 <= 2
+///         ==> Qhat <= A' / (B_1 β^s) < A' / B' + 2 < Q + 3.
+///
+/// A' - Qhat B' = R_1 β^s + A_0 - Qhat B_0.
+///
+/// Lemma 2 from Burnikel and Ziegle, "Fast Recursive Division", w/ k = s, l = m
+/// followed by (4)-(6) of their Algorithm 2.
+fn divrem_short(
+    u: &[Digit],
+    v: &[Digit],
+    m: usize,
+    scratch: &mut Vec<Digit>,
+) -> Option<(Arbi, Arbi)> {
+    let n = v.len();
+    debug_assert!(m >= 1 && m < n);
+    let s = n - m;
+    let s_bits = s as BitCount * BITS;
+    let e = v[n - 1].leading_zeros();
+
+    let b = Arbi::from_slice(v, false) << e;
+    let a = Arbi::from_slice(u, false) << e;
+    debug_assert!(b.size() == n);
+
+    let b_1 = Arbi::from_slice(&b.vec[s..], false);
+    if b_1.count_ones() == Some(1) {
+        return None;
+    }
+    // num_digits(A') >= n > s
+    let a_1 = Arbi::from_slice(&a.vec[s..], false);
+    let a_0 = Arbi::from_slice(&a.vec[..s], false);
+    let b_0 = Arbi::from_slice(&b.vec[..s], false);
+
+    let divisor = BarrettDivisor::new(b_1, scratch);
+    let (mut q, r_1) = divisor.divrem(&a_1, scratch);
+    let mut r = (r_1 << s_bits) + a_0 - &q * b_0;
+    while r.is_negative() {
+        r += &b;
+        q -= 1;
+    }
+    Some((q, r >> e))
 }
 
 #[cfg(test)]
@@ -329,6 +468,132 @@ mod tests {
             assert_divrem(&d, &(&two_k - 1));
             assert_divrem(&d, &(&two_k / 3));
             assert_divrem(&d, &(&b * &b - &b));
+        }
+    }
+
+    /// num_digits(A) >= num_digits(B)
+    fn assert_slice_divrem(a: &Arbi, b: &Arbi) {
+        let (q_expected, r_expected) = a.divrem(b);
+        match divrem(&a.vec, &b.vec) {
+            Some((q, r)) => {
+                assert_eq!(q, q_expected);
+                assert_eq!(r, r_expected);
+            }
+            None => {
+                let n = b.size();
+                let m = a.size() - n + 1;
+                let top = if m < n {
+                    let e = b.vec[n - 1].leading_zeros();
+                    (b << e) >> ((n - m) as BitCount * BITS)
+                } else {
+                    b.clone()
+                };
+                assert_eq!(top.count_ones(), Some(1));
+            }
+        }
+
+        let m = a.size() - b.size();
+        let mut q = vec![7 as Digit; m + 2];
+        let mut rem: Vec<Digit> = a.vec.to_vec();
+        rem.push(0);
+        if s_divrem(&mut q, &mut rem, &b.vec) {
+            assert_eq!(Arbi::from_digits(q, false), q_expected);
+            assert_eq!(Arbi::from_digits(rem, false), r_expected);
+        } else {
+            assert!(q.iter().all(|&digit| digit == 7));
+            assert_eq!(Arbi::from_digits(rem, false), *a);
+        }
+    }
+
+    #[test]
+    fn slice_divrem_matches_divrem() {
+        let (mut rng, _) = get_seedable_rng();
+        let sizes = (1..12).chain([31, 32, 33, 40, 64, 65, 97]);
+        for n in sizes {
+            let quotient_sizes =
+                [1, 2, n / 2, n - 1, n, n + 1, 2 * n - 1, 2 * n, 2 * n + 1]
+                    .into_iter()
+                    .chain([3 * n, 3 * n + 1, 5 * n + n / 2]);
+            for m in quotient_sizes {
+                if m == 0 {
+                    continue;
+                }
+                for case in 0..6 {
+                    let mut b = random_arbi(&mut rng, n);
+                    b |= beta_pow(n - 1);
+                    match case {
+                        // Normalized
+                        1 => b |= beta_pow(n) >> 1u32,
+                        // B_0 = β^s - 1
+                        2 => b |= beta_pow(n.saturating_sub(m)) - 1,
+                        // pow-of-2 or pow-of-2 plus 1
+                        3 => b = beta_pow(n) >> 1u32,
+                        4 => b = (beta_pow(n) >> 3u32) + 1,
+                        _ => {}
+                    }
+                    let q = random_arbi(&mut rng, m) | beta_pow(m - 1);
+                    let product = &q * &b;
+                    for a in [
+                        &product + random_arbi(&mut rng, n - 1),
+                        &product - 1,
+                        product,
+                        (&b << (m as BitCount * BITS)) - 1,
+                        beta_pow(n + m - 1) - 1,
+                        beta_pow(n + m - 1),
+                        b.clone(),
+                    ] {
+                        if a.size() >= n {
+                            assert_slice_divrem(&a, &b);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// (A, B, Q, R) with A = Q B + R, 0 <= R < B, B of n digits and Q of m
+    /// or m + 1.
+    fn dividend_from_parts(
+        rng: &mut impl rand::Rng,
+        n: usize,
+        m: usize,
+    ) -> (Arbi, Arbi, Arbi, Arbi) {
+        let mut b = random_arbi(rng, n) | beta_pow(n - 1);
+        b >>= 5u32;
+        let mut q = random_arbi(rng, m) | beta_pow(m - 1);
+        q <<= 5u32;
+        let r = random_arbi(rng, n - 1);
+        (&q * &b + &r, b, q, r)
+    }
+
+    #[test]
+    fn divrem_at_and_above_cutoffs() {
+        let (mut rng, _) = get_seedable_rng();
+        let (n, m) = (DIVREM_DIVISOR_CUTOFF, DIVREM_QUOTIENT_CUTOFF);
+        for (n, m) in [(n, m), (n - 1, m), (n, m - 1), (m + 3, m), (2 * m, m)] {
+            let (a, b, q, r) = dividend_from_parts(&mut rng, n, m);
+            assert_eq!(a.divrem(&b), (q.clone(), r.clone()), "{} {}", n, m);
+            assert_eq!(&a / &b, q);
+            assert_eq!(&a % &b, r);
+            assert_eq!((-&a).divrem(&b), (-&q, -&r));
+            let mut x = a.clone();
+            x /= &b;
+            assert_eq!(x, q);
+            let mut x = a;
+            x %= &b;
+            assert_eq!(x, r);
+        }
+    }
+
+    #[test]
+    fn divrem_top_block_above_cutoffs() {
+        let (mut rng, _) = get_seedable_rng();
+        let (n, m) = (DIVREM_DIVISOR_CUTOFF, DIVREM_QUOTIENT_CUTOFF);
+        // Top block by Algorithm 2.5, then top block by a general division
+        // that is itself above the cutoffs.
+        for (n, m) in [(n, m + 6 * n / 10), (2 * m + n, 3 * m + n + 200)] {
+            let (a, b, q, r) = dividend_from_parts(&mut rng, n, m);
+            assert_eq!(a.divrem(&b), (q, r), "{} {}", n, m);
         }
     }
 
