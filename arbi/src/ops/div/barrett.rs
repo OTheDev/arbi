@@ -12,6 +12,7 @@ const MODULAR_PRODUCT_CUTOFF: usize = 1000;
 pub(crate) const DIVREM_DIVISOR_CUTOFF: usize = 1000;
 pub(crate) const DIVREM_QUOTIENT_CUTOFF: usize = 6000;
 
+#[allow(clippy::assertions_on_constants)]
 const _: () = assert!(RECIPROCAL_CUTOFF < DIVREM_DIVISOR_CUTOFF);
 
 /// (C, m) where C = A B mod (β^m + 1), 0 <= C <= β^m, m >= min_m, by Algo
