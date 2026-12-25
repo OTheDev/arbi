@@ -84,9 +84,15 @@ pub use exponentiation::Pow; // No PowAssign implementations yet
 pub use fits::Fits;
 pub use from_string::ParseError;
 pub use modulus::{Modulus, Residue};
-#[cfg(feature = "rand")]
-#[cfg_attr(docsrs, doc(cfg(feature = "rand")))]
-pub use random::RandomArbi;
+#[cfg(feature = "rand_0_10")]
+#[cfg_attr(docsrs, doc(cfg(feature = "rand_0_10")))]
+pub use random::rand_0_10;
+#[cfg(feature = "rand_0_8")]
+#[cfg_attr(docsrs, doc(cfg(feature = "rand_0_8")))]
+pub use random::rand_0_8;
+#[cfg(feature = "rand_0_9")]
+#[cfg_attr(docsrs, doc(cfg(feature = "rand_0_9")))]
+pub use random::rand_0_9;
 pub use try_from::TryFromArbiError;
 
 /// Unsigned integer type representing a base-[`Arbi::BASE`] digit.

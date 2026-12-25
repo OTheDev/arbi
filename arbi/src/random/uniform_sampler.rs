@@ -1,12 +1,10 @@
 // See https://docs.rs/rand/0.8.5/rand/distributions/uniform/index.html#extending-uniform-to-support-a-custom-type
 
-use crate::{Arbi, RandomArbi};
-use rand::distributions::uniform::{
-    SampleBorrow, SampleUniform, UniformSampler,
-};
-use rand::Rng;
+use crate::random::generate::{self, RandomDigits};
+use crate::Arbi;
 
-#[derive(Debug, Clone)]
+/// Sampler of [`Arbi`] integers uniformly distributed over a range.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UniformArbi {
     // Instead of the following representation, we could just store lo, hi.
     // However, that approach leads to more memory allocations.
@@ -14,64 +12,48 @@ pub struct UniformArbi {
     delta: Arbi,
 }
 
-impl UniformSampler for UniformArbi {
-    type X = Arbi;
-
-    fn new<B1, B2>(lo_incl: B1, hi_excl: B2) -> Self
-    where
-        B1: SampleBorrow<Self::X> + Sized,
-        B2: SampleBorrow<Self::X> + Sized,
-    {
-        let lo_b: &Arbi = lo_incl.borrow();
-        let hi_b: &Arbi = hi_excl.borrow();
-        assert!(lo_b < hi_b);
-        UniformArbi {
-            lower: lo_b.clone(),
-            delta: hi_b - lo_b,
+impl UniformArbi {
+    /// Sampler for [lo_incl, hi_excl). `None` if the range is empty.
+    pub(crate) fn from_range(lo_incl: &Arbi, hi_excl: &Arbi) -> Option<Self> {
+        if lo_incl < hi_excl {
+            Some(UniformArbi {
+                lower: lo_incl.clone(),
+                delta: hi_excl - lo_incl,
+            })
+        } else {
+            None
         }
     }
 
-    fn new_inclusive<B1, B2>(lo_incl: B1, hi_incl: B2) -> Self
-    where
-        B1: SampleBorrow<Self::X> + Sized,
-        B2: SampleBorrow<Self::X> + Sized,
-    {
-        let lo_b: &Arbi = lo_incl.borrow();
-        let hi_b: &Arbi = hi_incl.borrow();
-        assert!(lo_b <= hi_b);
-        let mut hi = hi_b.clone();
-        hi += 1;
-        UniformArbi {
-            lower: lo_b.clone(),
-            delta: hi - lo_b,
+    /// Sampler for [lo_incl, hi_incl]. `None` if the range is empty.
+    pub(crate) fn from_range_inclusive(
+        lo_incl: &Arbi,
+        hi_incl: &Arbi,
+    ) -> Option<Self> {
+        if lo_incl <= hi_incl {
+            let mut delta = hi_incl - lo_incl;
+            delta += 1;
+            Some(UniformArbi {
+                lower: lo_incl.clone(),
+                delta,
+            })
+        } else {
+            None
         }
     }
 
-    fn sample<R: Rng + ?Sized>(&self, rng: &mut R) -> Self::X {
-        &self.lower + rng.gen_uarbi_under(&self.delta)
-    }
-
-    fn sample_single<R: Rng + ?Sized, B1, B2>(
-        lo_incl: B1,
-        hi_excl: B2,
-        rng: &mut R,
-    ) -> Self::X
-    where
-        B1: SampleBorrow<Self::X> + Sized,
-        B2: SampleBorrow<Self::X> + Sized,
-    {
-        let lo: &Arbi = lo_incl.borrow();
-        let hi: &Arbi = hi_excl.borrow();
-        assert!(lo < hi);
-        rng.gen_arbi_range(lo, hi)
+    /// Draw an integer from the range.
+    pub(crate) fn sample_from<S: RandomDigits + ?Sized>(
+        &self,
+        source: &mut S,
+    ) -> Arbi {
+        let mut arbi = generate::below(source, &self.delta);
+        arbi += &self.lower;
+        arbi
     }
 }
 
-impl SampleUniform for Arbi {
-    type Sampler = UniformArbi;
-}
-
-#[cfg(test)]
+#[cfg(all(test, feature = "rand_0_8"))]
 mod test_uniform_sampler {
     use crate::{Arbi, DDigit, QDigit};
     use rand::distributions::uniform::Uniform;
