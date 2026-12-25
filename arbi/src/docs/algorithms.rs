@@ -3,7 +3,7 @@
 //! **Note**: These notes are out of date and will be updated. They describe
 //! basecase algorithms, which are (mostly) still used for small operands. For
 //! larger operands, the library now uses more efficient algorithms that are not
-//! yet described here, such as Toom-Cook 3 and Schönhage-Strassen
+//! yet described here, such as Toom-Cook 3 and Schonhage-Strassen
 //! multiplication, and divide-and-conquer and Barrett division.
 
 //! ## Addition
