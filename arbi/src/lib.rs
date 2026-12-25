@@ -43,6 +43,7 @@ mod is_odd_is_even;
 mod is_signed;
 mod is_zero;
 mod left_shift;
+mod literal;
 mod macros;
 mod modular;
 mod modulus;
@@ -70,6 +71,12 @@ mod util;
 mod zero_and_one;
 #[cfg(feature = "zeroize")]
 mod zeroize_impls;
+
+/// Impl. details of [`arbi!`] macro. Not part of public API.
+#[doc(hidden)]
+pub mod __private {
+    pub use crate::literal::{capacity, parse, Literal};
+}
 
 pub use assign::Assign;
 pub use base::{Base, BaseError};

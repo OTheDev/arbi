@@ -150,6 +150,25 @@ impl Digits {
         })
     }
 
+    /// Return the digits `buf[..len]` with the sign `neg`, stored inline.
+    ///
+    /// `buf[len..]` must be zero. If `len > 0`, `buf[len - 1]` must be nonzero.
+    #[inline(always)]
+    pub(crate) const fn from_inline_parts(
+        buf: [Digit; INLINE_CAPACITY],
+        len: usize,
+        neg: bool,
+    ) -> Self {
+        assert!(len <= INLINE_CAPACITY);
+        Self(Storage::Inline {
+            neg,
+            len: len as u16,
+            zero: 0,
+            pad: 0,
+            buf,
+        })
+    }
+
     /// Return an empty sequence with space for at least `capacity` digits.
     ///
     /// No memory allocation occurs if `capacity <= Digits::INLINE_CAPACITY`.
