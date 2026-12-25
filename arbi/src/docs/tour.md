@@ -487,12 +487,15 @@ adds methods to the random number generators of rand.
 
 ```rust
 # #[cfg(feature = "rand_0_9")]
-# mod example {
 # extern crate rand09 as rand;
+# #[cfg(feature = "rand_0_9")]
 use arbi::rand_0_9::RandomArbi;
+# #[allow(unused_imports)]
 use arbi::{arbi, Arbi};
+# #[cfg(feature = "rand_0_9")]
 use rand::Rng;
 
+# #[cfg(feature = "rand_0_9")]
 fn examples<R: Rng>(rng: &mut R) {
     // At most 256 bits, or exactly 256 bits
     let a = rng.random_arbi_bits(256);
@@ -512,7 +515,7 @@ fn examples<R: Rng>(rng: &mut R) {
     let a = rng.random_range(lower.clone()..upper.clone());
     assert!(lower <= a && a < upper);
 }
-# }
+# fn main() {}
 ```
 
 ## Serde
