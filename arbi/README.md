@@ -8,9 +8,68 @@
 
 # arbi
 
-`arbi` implements an Arbitrary Precision Integer type: [`Arbi`](https://docs.rs/arbi/latest/arbi/struct.Arbi.html).
+`arbi` implements an arbitrary precision integer (bigint) type: [`Arbi`](https://docs.rs/arbi/latest/arbi/struct.Arbi.html).
+
+It aims to be the most efficient permissively licensed big integer library for
+Rust. It is written entirely in safe Rust, is `no_std`, and has no dependencies
+by default.
+
+## Usage
+
+Add `arbi` to your project:
+
+```sh
+cargo add arbi
+```
+
+An `Arbi` integer is intended to behave like a primitive integer type where it
+makes sense, except that it cannot overflow:
+
+```rust
+use arbi::{arbi, Arbi, Pow};
+
+// From a literal of any size (converted at compile time), from any primitive
+// integer, or from a string
+let p = arbi!(
+    57896044618658097711785492504343953926634992332820282019728792003956564819949
+);
+let a = Arbi::from(u128::MAX);
+let b: Arbi = "-123456789012345678901234567890".parse().unwrap();
+
+// Operators take integers by value or by reference, and primitive integers
+assert_eq!(p, Arbi::from(2).pow(255_usize) - 19);
+assert_eq!(&a + 1, Arbi::from(1) << 128_u32);
+assert!(&a * &b < i128::MIN);
+
+// 30!
+let factorial: Arbi = (1..=30).map(Arbi::from).product();
+assert_eq!(factorial, arbi!(265252859812191058636308480000000));
+
+// Number theory and modular arithmetic. p is prime
+assert_eq!(factorial.gcd_ref(&a), 255);
+assert_eq!(a.powmod_ref(&(&p - 1), &p), 1);
+let inverse = a.invert_ref(&p).unwrap();
+assert_eq!(a.mulmod_ref(&inverse, &p), 1);
+
+// Formatting
+assert_eq!(format!("{a:#x}"), "0xffffffffffffffffffffffffffffffff");
+assert_eq!(format!("{factorial:e}"), "2.6525285981219105863630848e32");
+```
+
+See the [tour](https://docs.rs/arbi/latest/arbi/docs/tour/index.html) for more
+of what the library offers.
 
 ## Features
+
+- **Efficient**.
+
+  Small integers (at most `u128::MAX` in absolute value, if a digit has 64 bits)
+  are stored inline, avoiding dynamic memory allocation.
+
+  Large integers use asymptotically fast algorithms. For example, Karatsuba,
+  Toom-Cook 3 and Schönhage-Strassen multiplication, divide-and-conquer and
+  Barrett division, divide-and-conquer conversion to and from strings,
+  Lehmer's GCD algorithm, and Montgomery modular exponentiation.
 
 - **No dependencies** by default. See [Optional features](#optional-features).
 

@@ -1,6 +1,4 @@
-//! A tour of the functionality offered by the library.
-//!
-//! This is a **work-in-progress**.
+//! An introductory tour of some of the functionality offered by the library.
 
 #![doc = include_str!("./tour.md")]
 
