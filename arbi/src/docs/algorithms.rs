@@ -1,10 +1,10 @@
 //! Includes notes on some of the algorithms employed.
 //!
-//! **Note**: These notes are out of date and will be updated. They describe the
-//! basecase algorithms, which are still used for small operands. For larger
-//! operands, the library now uses more efficient algorithms that are not yet
-//! described here, such as Toom-Cook 3 and Schönhage-Strassen multiplication,
-//! and divide-and-conquer and Barrett division.
+//! **Note**: These notes are out of date and will be updated. They describe
+//! basecase algorithms, which are (mostly) still used for small operands. For
+//! larger operands, the library now uses more efficient algorithms that are not
+//! yet described here, such as Toom-Cook 3 and Schönhage-Strassen
+//! multiplication, and divide-and-conquer and Barrett division.
 
 //! ## Addition
 //! Knuth Algorithm A (Vol. 2, 4.3.1, p. 266)
